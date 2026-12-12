@@ -12,17 +12,29 @@
     New-Item -ItemType Directory -Path $temp | Out-Null
     try {
         [Net.ServicePointManager]::SecurityProtocol = $oldProtocol -bor [Net.SecurityProtocolType]::Tls12
+        $releases = 'https://github.com/LovelyYuumi/MarkPulse/releases'
+        $manifest = Join-Path $temp 'SHA256SUMS'
         $tag = $env:VERSION
-        if (-not $tag) {
-            $tag = (Invoke-RestMethod -Uri 'https://api.github.com/repos/LovelyYuumi/MarkPulse/releases/latest').tag_name
+        if ($tag) {
+            if ($tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Expected VERSION=vX.Y.Z.' }
+            Invoke-WebRequest -UseBasicParsing -Uri "$releases/download/$tag/SHA256SUMS" -OutFile $manifest
+        } else {
+            # Pin the binary URL to the same version even if a release arrives mid-install.
+            Invoke-WebRequest -UseBasicParsing -Uri "$releases/latest/download/SHA256SUMS" -OutFile $manifest
+            $versions = @(
+                foreach ($line in (Get-Content -LiteralPath $manifest)) {
+                    if ($line -cmatch '^([a-f0-9]{64})  MarkPulse-(v[0-9]+\.[0-9]+\.[0-9]+)-windows-x64-setup\.exe$') {
+                        $Matches[2]
+                    }
+                }
+            )
+            if ($versions.Count -ne 1) { throw 'Missing or ambiguous version in the release manifest.' }
+            $tag = $versions[0]
         }
-        if ($tag -cnotmatch '\Av[0-9]+\.[0-9]+\.[0-9]+\z') { throw 'Expected VERSION=vX.Y.Z.' }
-        $base = "https://github.com/LovelyYuumi/MarkPulse/releases/download/$tag"
+        $base = "$releases/download/$tag"
         $asset = "MarkPulse-$tag-windows-x64-setup.exe"
         $installer = Join-Path $temp $asset
-        $manifest = Join-Path $temp 'SHA256SUMS'
         Write-Host "Downloading $asset ..."
-        Invoke-WebRequest -UseBasicParsing -Uri "$base/SHA256SUMS" -OutFile $manifest
         Invoke-WebRequest -UseBasicParsing -Uri "$base/$asset" -OutFile $installer
 
         $expected = @(

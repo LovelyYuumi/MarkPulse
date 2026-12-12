@@ -76,3 +76,13 @@ it("restricts secondary Windows registrations to OpenWithProgids", () => {
     expect(config.bundle.fileAssociations.flatMap((x) => x.ext)).not.toContain(ext);
   }
 });
+
+it("resolves latest from the public checksum manifest without a GitHub API quota", () => {
+  for (const script of ["scripts/install.sh", "scripts/install.ps1"]) {
+    const installer = read(script);
+    expect(installer).toContain("/latest/download/SHA256SUMS");
+    expect(installer).not.toContain("api.github.com");
+    expect(installer).toContain("/download/$tag/");
+    expect(installer).toContain("Missing or ambiguous version");
+  }
+});

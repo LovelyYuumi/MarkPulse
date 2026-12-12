@@ -41,13 +41,16 @@ install_markpulse() {
   base=https://github.com/LovelyYuumi/MarkPulse/releases
   tag=${VERSION:-}
   if [[ -z "$tag" ]]; then
-    download https://api.github.com/repos/LovelyYuumi/MarkPulse/releases/latest "$work/latest.json" || fail "No stable release available or GitHub is unreachable."
-    tag=$(/usr/bin/plutil -extract tag_name raw -o - "$work/latest.json")
+    # Resolve latest exactly once. Pin the binary URL to this manifest's version.
+    download "$base/latest/download/SHA256SUMS" "$work/SHA256SUMS" || fail "Cannot download the latest release manifest."
+    tag=$(sed -nE "s/^[a-f0-9]{64}  MarkPulse-(v[0-9]+[.][0-9]+[.][0-9]+)-macos-$arch[.]dmg$/\\1/p" "$work/SHA256SUMS")
+    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Missing or ambiguous version in the release manifest."
+  else
+    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Expected VERSION=vX.Y.Z."
+    download "$base/download/$tag/SHA256SUMS" "$work/SHA256SUMS"
   fi
-  [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || fail "Expected VERSION=vX.Y.Z."
   asset="MarkPulse-$tag-macos-$arch.dmg"
   printf 'Downloading %s ...\n' "$asset"
-  download "$base/download/$tag/SHA256SUMS" "$work/SHA256SUMS"
   download "$base/download/$tag/$asset" "$work/$asset"
   hash=$(awk -v name="$asset" '$2 == name {print $1}' "$work/SHA256SUMS")
   actual=$(shasum -a 256 "$work/$asset" | awk '{print $1}')
