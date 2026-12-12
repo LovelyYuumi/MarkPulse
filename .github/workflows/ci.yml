@@ -1,0 +1,119 @@
+name: CI
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-15
+            target: aarch64-apple-darwin
+            bundles: dmg
+          - os: macos-15
+            target: x86_64-apple-darwin
+            bundles: dmg
+          - os: windows-2025
+            target: x86_64-pc-windows-msvc
+            bundles: nsis,msi
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      TARGET: ${{ matrix.target }}
+      BUNDLES: ${{ matrix.bundles }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm install --global pnpm@12.23.0
+      - run: rustup target add "$TARGET"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            src-tauri/target
+          key: desktop-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.lock') }}-${{ github.sha }}
+          restore-keys: desktop-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.lock') }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm format:check && pnpm check && pnpm lint && pnpm test && pnpm build
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - run: cargo check --manifest-path src-tauri/Cargo.toml --locked --target "$TARGET"
+      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Build native packages
+        if: github.ref == 'refs/heads/main'
+        run: |
+          rm -rf "src-tauri/target/$TARGET/release/bundle"
+          pnpm tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
+          version=$(node -p "require('./package.json').version")
+          node scripts/release-assets.mjs collect "v$version" "$TARGET"
+      - name: Verify macOS image
+        if: github.ref == 'refs/heads/main' && runner.os == 'macOS'
+        run: |
+          image=$(find release-assets -name '*.dmg' -print -quit)
+          hdiutil verify "$image"
+          volume="$RUNNER_TEMP/MarkPulse-volume"
+          hdiutil attach -nobrowse -readonly -mountpoint "$volume" "$image"
+          trap 'hdiutil detach "$volume"' EXIT
+          app="$volume/MarkPulse.app"
+          plutil -lint "$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = io.github.lovelyyuumi.markpulse
+          arch=arm64
+          if [[ "$TARGET" == x86_64-* ]]; then arch=x86_64; fi
+          lipo -verify_arch "$arch" "$app/Contents/MacOS/markpulse"
+      - name: Install and uninstall on Windows
+        if: github.ref == 'refs/heads/main' && runner.os == 'Windows'
+        shell: pwsh
+        env:
+          RUNNER_ENVIRONMENT: ${{ runner.environment }}
+        run: ./scripts/verify-windows.ps1
+      - uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: ${{ matrix.target }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
+
+  verify:
+    if: github.ref == 'refs/heads/main'
+    needs: desktop
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Check versions, names and size limits
+        run: |
+          version=$(node -p "require('./package.json').version")
+          node scripts/release-assets.mjs manifest "v$version"
+          cd release-assets
+          sha256sum -c SHA256SUMS
+          wc -c *
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-release
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 7
