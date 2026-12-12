@@ -53,7 +53,20 @@ function editorState(tab: Tab) {
     ...extensions,
     EditorView.updateListener.of((update) => {
       tab.editor = update.state;
-      if (update.docChanged) tab.text = update.state.doc.toString();
+      if (!update.docChanged) return;
+      // Reuse unchanged runs of the previous string for a small edit on a long document.
+      if (update.startState.doc.length < 65536 || update.changes.length !== tab.text.length) {
+        tab.text = update.state.doc.toString();
+        return;
+      }
+      const parts: string[] = [];
+      let cursor = 0;
+      update.changes.iterChanges((from, to, _fromB, _toB, insert) => {
+        parts.push(tab.text.slice(cursor, from), insert.toString());
+        cursor = to;
+      });
+      parts.push(tab.text.slice(cursor));
+      tab.text = parts.join("");
     }),
   ];
   const state =

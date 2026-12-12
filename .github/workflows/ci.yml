@@ -68,6 +68,13 @@ jobs:
           pnpm tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
           version=$(node -p "require('./package.json').version")
           node scripts/release-assets.mjs collect "v$version" "$TARGET"
+      - name: Measure the bundled UI in fresh processes
+        if: github.ref == 'refs/heads/main' && !startsWith(matrix.target, 'x86_64-apple')
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --release --locked --target "$TARGET" --example reader_bench --features tauri/custom-protocol
+          exe="src-tauri/target/$TARGET/release/examples/reader_bench"
+          if [[ "$RUNNER_OS" == Windows ]]; then exe="$exe.exe"; fi
+          node scripts/benchmark.mjs "$exe" 30
       - name: Verify macOS image
         if: github.ref == 'refs/heads/main' && runner.os == 'macOS'
         run: |

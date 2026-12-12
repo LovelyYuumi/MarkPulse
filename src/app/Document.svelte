@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { X } from "lucide-svelte";
   import Reader from "../reader/Reader.svelte";
   import TextReader from "../reader/TextReader.svelte";
   import TableReader from "../reader/TableReader.svelte";
-  import { headings } from "../reader/render";
+  import { headings, type compilePreview } from "../reader/render";
   import { synchronize, jump } from "../sync/scroll";
   import type { Tab } from "../documents/tab.svelte";
 
@@ -15,25 +15,62 @@
   let issue = $state("");
   let ratio = $state(50);
   const preview = $derived(tab.split ? content : tab.text);
-  const toc = $derived(tab.outline ? headings(content) : []);
+  type Preview = ReturnType<typeof compilePreview>;
+  let prepared = $state.raw<Preview>();
+  const toc = $derived(tab.outline ? (prepared?.toc ?? headings(content)) : []);
   let latest = 0;
-  onMount(() => {
-    content = tab.text;
+  let worker: Worker | undefined;
+  function stopWorker() {
+    worker?.terminate();
+    worker = undefined;
+  }
+  onDestroy(stopWorker);
+  // Enter split view using the current buffer even after a long source-only session.
+  $effect.pre(() => {
+    if (tab.split || tab.outline) {
+      content = untrack(() => tab.text);
+      prepared = undefined;
+    } else stopWorker();
   });
   $effect(() => {
     const text = tab.text,
       kind = tab.format.kind;
-    const editing = tab.editing;
+    const { editing, split, outline } = tab;
     const version = ++latest;
     const comments = tab.format.language === "jsonc";
     if (kind !== "json") issue = "";
-    if (!tab.split && !tab.outline && kind !== "json") return;
-    const delay = setTimeout(() => {
+    if (!split && !outline && kind !== "json") return;
+    function commit(result?: Preview) {
+      if (version !== latest) return;
+      prepared = result;
       content = text;
-      if (kind === "json" && editing)
+    }
+    const delay = setTimeout(() => {
+      if (kind === "json" && editing) {
         import("../reader/json").then(({ inspectJson }) => {
           if (version === latest) issue = inspectJson(text, comments).error;
         });
+      }
+      if (untrack(() => content) === text) return;
+      if (kind === "markdown" && text.length >= 65536 && typeof Worker !== "undefined") {
+        try {
+          worker ??= new Worker(new URL("../reader/preview.worker.ts", import.meta.url), {
+            type: "module",
+          });
+          worker.onmessage = ({ data }) => {
+            if (data.version === version) commit(data);
+          };
+          worker.onerror = () => {
+            stopWorker();
+            commit();
+          };
+          worker.postMessage({ version, text, outline, split });
+          return;
+        } catch {
+          stopWorker();
+        }
+      }
+      commit();
     }, 85);
     return () => clearTimeout(delay);
   });
@@ -123,7 +160,7 @@
     {/if}
     {#if !tab.editing || tab.split}
       {#if tab.format.kind === "markdown"}
-        <Reader {tab} text={preview} {report} />
+        <Reader {tab} text={preview} prepared={tab.split ? prepared?.html : undefined} {report} />
       {:else if tab.format.kind === "csv"}
         <TableReader {tab} text={preview} />
       {:else if tab.format.kind === "json"}

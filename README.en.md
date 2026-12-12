@@ -6,7 +6,11 @@
 
 A desktop Markdown reader and source editor for macOS and Windows. Open a file, read it, press **⌘E** or **Ctrl+E** to edit, then save it in place. Your files stay in their original folders.
 
-**Development preview** · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**Download v0.1.0**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.0) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+
+![A bilingual note in Aurora Glass](docs/images/aurora.png)
+
+[Install](#installation) · [Shortcuts](#keyboard) · [Themes](#themes-and-windows) · [Build](#local-development)
 
 ## What works today
 
@@ -16,7 +20,9 @@ A desktop Markdown reader and source editor for macOS and Windows. Open a file, 
 - Save UTF-8 documents using a temporary file and an atomic replacement. Unmodified tabs reload on external changes. If you have edits, keep the buffer, reload, or save a copy. The app checks the disk version again before replacing it.
 - Try [the rich document sample](tests/fixtures/stage3.md) for a source-linked split view, outline, collapsible frontmatter, math and Mermaid diagrams.
 - Paste or drop an image in the Markdown source pane to save it under the document’s assets/ directory and insert a relative link. Images are limited to 32 MiB. Undoing the insertion leaves the image file intact.
-- The current interface is in Simplified Chinese. Use a copy of important files while testing this preview.
+- Right-click a tab to reveal the document in Finder or File Explorer, copy its path, or rename it in place. F2 selects the name without the extension. Renaming keeps unsaved edits in memory and refuses to overwrite an existing file.
+- Export the current buffer, including unsaved changes, to standalone HTML or PDF. HTML keeps the theme colors and collapsible frontmatter. PDF uses light print styles and expands frontmatter. Review metadata and embedded local images before sharing.
+- The interface is in Simplified Chinese.
 
 ## Text files
 
@@ -24,7 +30,7 @@ The same editor can read and save UTF-8 text, logs, JSON/JSONC, CSV/TSV, YAML, T
 
 ## Installation
 
-The commands require the scripts on main and a matching [GitHub Release](https://github.com/LovelyYuumi/MarkPulse/releases). Before the first release, [build locally](#local-development). Quit the app before updating. Review the scripts before executing them. The SHA-256 manifest checks download integrity and does not authenticate the publisher.
+Requires macOS 13 or later on Apple Silicon or Intel, or Windows x64 with WebView2. [Release packages](https://github.com/LovelyYuumi/MarkPulse/releases/latest) have no publisher signature or Apple notarization. Quit the app before updating. Review the scripts before executing them. The SHA-256 manifest checks download integrity and does not authenticate the publisher.
 
 ### Option 1 · One command (recommended)
 
@@ -42,7 +48,7 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 
 ### Option 2 · Download manually
 
-Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Assets** and download the installer and SHA256SUMS. Replace the sample tag with an actual release.
+Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Assets** and download the installer and SHA256SUMS.
 
 - **Mac** · Choose `MarkPulse-v0.1.0-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.0-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
 - **Windows** · Choose `MarkPulse-v0.1.0-windows-x64-setup.exe` or `MarkPulse-v0.1.0-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
@@ -77,6 +83,8 @@ Open [the sample document](tests/fixtures/first.md). Use `pnpm tauri build --bun
 | Open | ⌘O | Ctrl+O |
 | Read / edit | ⌘E | Ctrl+E |
 | Save / Save As | ⌘S / ⇧⌘S | Ctrl+S / Ctrl+Shift+S |
+| Rename / reveal file | F2 / ⇧⌘R | F2 / Ctrl+Shift+R |
+| Export HTML / PDF | ⇧⌘E / ⌥⌘P | Ctrl+Shift+E / Ctrl+Alt+P |
 | Move tab to window | ⇧⌘D | Ctrl+Shift+D |
 | Close tab | ⌘W | Ctrl+W |
 | Select a tab | ⌘1…9 | Ctrl+1…9 |
@@ -95,10 +103,14 @@ Use Space and Shift+Space to page through a document. Enable J/K scrolling in se
 
 ## Themes and windows
 
+![One document shown in ten themes](docs/images/themes.gif)
+
+[Paper White](docs/images/white.png) · [Cyber Neon](docs/images/neon.png) · [Aurora Glass](docs/images/aurora.png)
+
 Paper White, Warm Sepia, Graphite, Midnight OLED and Nordic Mist are static. Cyber Neon, Aurora Glass, Deep Space, Retro CRT and Sakura Drift offer full, light or color-only effects. Motion stops when the window loses focus or the system requests reduced motion.
 
 Preview a theme with the arrow keys, press Enter to apply or Escape to cancel. Star one theme per group and use the sparkle button to switch favorites. Settings also allow closing to the tray and recording a new global shortcut. Press it again within ten seconds to verify it before replacing the old binding.
 
-HTML and PDF export are planned. See [design notes in Chinese](docs/architecture.zh-CN.md) and [contributing](CONTRIBUTING.md).
+[Performance and verification](docs/stage4-verification.md) · [design notes in Chinese](docs/architecture.zh-CN.md) and [contributing](CONTRIBUTING.md).
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/LovelyYuumi/MarkPulse/issues/new/choose)

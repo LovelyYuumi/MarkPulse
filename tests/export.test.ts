@@ -53,3 +53,11 @@ it("escapes tabular and literal content and retains the final line", async () =>
   expect(literal.html).toContain("&lt;script&gt;");
   expect(literal.html).toContain("last</code>");
 });
+it("expands frontmatter for paper and keeps it collapsible in HTML", async () => {
+  const text = "---\nauthor: Reader\n---\n# Title";
+  for (const format of ["pdf", "html"] as const) {
+    const { html } = await standalone({ ...snapshot, format, text });
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    expect(doc.querySelector("details")?.open).toBe(format === "pdf");
+  }
+});

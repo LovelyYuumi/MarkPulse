@@ -1,0 +1,46 @@
+name: Test published installers
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Install latest and then the pinned version on macOS
+        if: runner.os == 'macOS'
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          for version in "" "$tag"; do
+            VERSION="$version" bash scripts/install.sh
+            app=/Applications/MarkPulse.app
+            if [[ ! -d "$app" ]]; then app="$HOME/Applications/MarkPulse.app"; fi
+            test -x "$app/Contents/MacOS/markpulse"
+            test "v$(plutil -extract CFBundleShortVersionString raw "$app/Contents/Info.plist")" = "$tag"
+            lipo "$app/Contents/MacOS/markpulse" -verify_arch "$(uname -m)"
+          done
+      - name: Install and remove the latest and pinned versions on Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          SILENT: '1'
+        run: |
+          $tag = 'v' + (Get-Content package.json -Raw | ConvertFrom-Json).version
+          foreach ($version in '', $tag) {
+            $env:VERSION = $version
+            ./scripts/install.ps1
+            $key = Get-Item 'Registry::HKEY_CLASSES_ROOT\MarkPulse.Text\shell\open\command'
+            if ($key.GetValue('') -notmatch '^"([^"]+\.exe)" "%1"$') { throw 'Invalid text handler' }
+            $exe = Get-Item -LiteralPath $Matches[1]
+            $uninstall = Join-Path $exe.DirectoryName 'uninstall.exe'
+            $job = Start-Process -FilePath $uninstall -ArgumentList '/S' -Wait -PassThru
+            if ($job.ExitCode -ne 0 -or (Test-Path $exe.FullName)) { throw 'Failed to remove app' }
+          }

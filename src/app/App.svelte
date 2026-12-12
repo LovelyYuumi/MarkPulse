@@ -250,18 +250,25 @@
       path: tab.path,
       theme,
       font: prefs.font,
+      format,
     };
     exporting = tab;
     try {
       const { standalone } = await import("../export/standalone");
-      const { html, warnings } = await standalone(snapshot);
+      const { html, warnings, issues } = await standalone(snapshot);
       if (
         warnings &&
-        (await message(warnings + " 处图片或公式、图表无法渲染。保留说明或源码并继续导出？", {
-          kind: "warning",
-          title: snapshot.name,
-          buttons: "OkCancel",
-        })) !== "Ok"
+        (await message(
+          warnings +
+            " 处内容无法渲染。保留说明或源码并继续导出？\n\n" +
+            issues +
+            (warnings > 6 ? "\n…" : ""),
+          {
+            kind: "warning",
+            title: snapshot.name,
+            buttons: "OkCancel",
+          },
+        )) !== "Ok"
       )
         return;
       const dest = await invoke<string | null>("export_document", {
@@ -270,6 +277,8 @@
         html,
       });
       if (dest) report("已导出至 " + dest);
+    } catch (error) {
+      report(format === "pdf" ? String(error) + " 可尝试导出 HTML 后使用系统打印。" : error);
     } finally {
       exporting = undefined;
     }

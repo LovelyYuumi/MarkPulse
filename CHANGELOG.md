@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.1.0 · 2026-12-12
 
 ### Added
+
+- Reveal a file in Finder or Explorer, copy its path and rename it without discarding edits.
+- Export an offline HTML document or native PDF with embedded images, equations and diagrams.
+- Large split previews parse in a worker when available. The editor reuses unchanged text during edits.
 
 - Source-line synchronized split view, outline, frontmatter, KaTeX, Mermaid and local image insertion.
 - Structured JSON/JSONC and CSV/TSV readers, text search, replacement and command palette.
@@ -19,6 +23,6 @@
 
 ### Known limits
 
-- Native Windows interaction and installer verification are still pending. HTML and PDF export are planned.
+- Full interactive testing on Windows and physical Intel Macs remains open.
 - Images must be inside the document directory. Remote images, raw HTML and active content are disabled.
-- This development preview has no signed installers or release tags.
+- Installers lack publisher signatures and Apple notarization.

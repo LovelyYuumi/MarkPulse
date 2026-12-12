@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { render } from "../src/reader/render";
+import { render, compilePreview, headings } from "../src/reader/render";
 
 describe("reader", () => {
   it("preserves source line numbers and GFM blocks", () => {
@@ -27,4 +27,12 @@ describe("reader", () => {
     expect(html).not.toContain("https://");
     expect(html).toContain('data-path="assets/a.png"');
   });
+});
+
+it("keeps worker output, outline and line metadata in sync for a 10,000 line document", () => {
+  const text = "# 第一章\n" + "Large document 中英文排版\n".repeat(9997) + "\n## 第 10000 行";
+  const result = compilePreview(text, true, true);
+  expect(result.html).toEqual(render(text));
+  expect(result.toc).toEqual(headings(text));
+  expect(result.toc?.at(-1)?.line).toBe(10000);
 });

@@ -117,15 +117,16 @@ fn print_native(
     };
     use objc2_app_kit::NSPrintOperation;
     define_class!(
-        #[unsafe(super=NSObject)]
-        #[thread_kind=MainThreadOnly]
-        #[ivars=mpsc::Sender<Result<()>>]
+        #[unsafe(super = NSObject)]
+        #[thread_kind = MainThreadOnly]
+        #[ivars = mpsc::Sender<Result<()>>]
         struct MarkPulsePrintDelegate;
         impl MarkPulsePrintDelegate {
             #[unsafe(method(printOperationDidRun:success:contextInfo:))]
-            fn did_run(&self,_op:&NSPrintOperation,success:bool,context:*mut std::ffi::c_void) {
-                let _=self.ivars().send(if success {Ok(())}else{Err("macOS 无法生成 PDF。".into())});
-                unsafe {drop(Retained::from_raw(context.cast::<Self>()));}
+            fn did_run(&self, _op: &NSPrintOperation, success: bool, context: *mut std::ffi::c_void) {
+                let result = if success { Ok(()) } else { Err("macOS 无法生成 PDF。".into()) };
+                let _ = self.ivars().send(result);
+                unsafe { drop(Retained::from_raw(context.cast::<Self>())); }
             }
         }
     );

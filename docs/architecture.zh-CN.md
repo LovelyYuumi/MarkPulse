@@ -133,6 +133,12 @@ Rust 维护文档 ID、拥有者窗口、路径、磁盘版本与操作状态。
 
 ## 文件安全
 
+### 文件定位与重命名
+
+文件菜单、标签页右键菜单和命令面板都可以定位文件、复制路径、重命名和导出。F2 选中文件名主体，点文件保留完整名称。Mod+Shift+R 让 Finder 或资源管理器选中原文件。草稿需先保存，换目录使用另存为。
+
+重命名仅接受单个有效文件名。Rust 核对窗口所有权、转移状态、原文件内容版本和目标占用，再由 macOS 的 renamex_np 排他模式或 Windows 的 MoveFileW 完成同目录操作。保留文档 ID、原始编码信息、撤销栈和本地编辑，刷新路径、历史记录与监听目录。大小写不敏感卷可能拒绝仅改变大小写的操作。
+
 **用户按下保存时，写入的是那个时刻的文本快照。** 例如第 18 版开始保存，用户继续输入到第 19 版，磁盘写入成功只更新第 18 版基线，第 19 版仍显示未保存。保存失败、磁盘已满、只读、权限变化或文件被占用时，保留缓冲区并提供重试与另存为。
 
 | 事件 | 处理方式 |
@@ -288,10 +294,12 @@ Windows 常规包采用系统 WebView2，缺少运行时时由安装器按需下
 
 ### 导出
 
+Mod+Shift+E 导出独立 HTML，Mod+Alt+P 导出 PDF。HTML 保留主题静态配色与可折叠元数据，PDF 使用浅色样式并展开 Frontmatter。两种格式都不改变标签的已保存版本。保存对话框确定目标，禁止覆盖已打开的文档或符号链接，在写入前复核目标摘要。
+
 导出捕获指定修订的完整文档快照，包含未保存改动。复用解析与主题变量，等待字体、获准图片、公式和图表完成。失败资源列清单供用户决定，不能把占位动画当作结果。使用静态版本主题，移除应用控件与动态背景。
 
 - **独立 HTML** 内嵌样式、已获准资源及可分发字体，图表转为清洗后的静态 SVG。禁止对本机路径、开发服务器和运行时脚本的依赖，断网重新打开验收。
-- **PDF** 使用独立、无桌面权限的本地打印视图。macOS 通过 WKWebView 的分页打印操作，Windows 通过 WebView2 PrintToPdf。验证多页、页边距、孤立标题、表格跨页、长代码、公式、中文可选择及图表缩放。接口不可用时提供系统打印入口并明确提示。[Apple WebKit 打印](https://developer.apple.com/documentation/webkit/wkwebview/printoperation%28with%3A%29) · [Microsoft WebView2 PDF](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_7)
+- **PDF** 使用独立、无桌面权限的本地打印视图。macOS 通过 WKWebView 的分页打印操作，Windows 通过 WebView2 PrintToPdf。验证多页、页边距、孤立标题、表格跨页、长代码、公式、中文可选择及图表缩放。接口不可用时提示先导出 HTML，再使用浏览器的系统打印。[Apple WebKit 打印](https://developer.apple.com/documentation/webkit/wkwebview/printoperation%28with%3A%29) · [Microsoft WebView2 PDF](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_7)
 
 ### 安装与发布约定
 
@@ -300,7 +308,7 @@ Windows 常规包采用系统 WebView2，缺少运行时时由安装器按需下
 - `scripts/install.sh` 检测 Apple Silicon（包括 Rosetta）和 Intel，选择 aarch64 或 x64 的 DMG。只读挂载并暂存 MarkPulse.app，校验应用标识与版本后在应用副本上执行 `xattr -cr`，不修改系统安全策略。优先 /Applications，无写权限时回退 ~/Applications。安装失败清理挂载和临时目录，更新不得覆盖无关应用。
 - `scripts/install.ps1` 使用 GitHub Releases 中的 Windows x64 NSIS 安装器。环境变量 SILENT=1 启用静默安装，检查退出码。不禁用 SmartScreen。手动安装另提供 MSI。
 - 两端默认使用最新稳定 Release，也允许 VERSION=v0.1.0 这类固定标签。release.yml 校验版本后将产物规范为 MarkPulse-vX.Y.Z-macos-aarch64.dmg、MarkPulse-vX.Y.Z-macos-x64.dmg、MarkPulse-vX.Y.Z-windows-x64-setup.exe 和 MarkPulse-vX.Y.Z-windows-x64.msi，附 SHA256SUMS。安装脚本在挂载或执行前逐项核对 SHA-256。校验和只能发现内容不一致，无法代替发布者签名。
-- 文档保留在原位置。当前预览版没有独立文档库。设置保存在 Tauri 应用配置目录内的 settings.json，标识为 io.github.lovelyyuumi.markpulse。卸载时分开说明程序、偏好和 WebView 数据，禁止删除用户的文档或同级 assets 目录。
+- 文档保留在原位置。应用没有独立文档库。设置保存在 Tauri 应用配置目录内的 settings.json，标识为 io.github.lovelyyuumi.markpulse。卸载时分开说明程序、偏好和 WebView 数据，禁止删除用户的文档或同级 assets 目录。
 
 ### 四个阶段的完成条件
 
@@ -311,4 +319,6 @@ Windows 常规包采用系统 WebView2，缺少运行时时由安装器按需下
 | 三 · 交互与主题 | Markdown 与 CSV / TSV 分屏定位、表格阅读器、JSON / JSONC 结构折叠和格式化、快捷键全表、托盘与录制、命令与速查、大纲、查找替换、图片、数学与图表、监听、十套主题及画廊。用同一批样本验收键鼠、焦点、冲突和动态资源释放 |
 | 四 · 精修与发布 | 实测启动、包体、万行文档、配色和动效，交付 HTML / PDF。完善中文主版与英文版安装开发指南、主题截图与 GIF、签名配置说明及两条 GitHub Actions 工作流。用真实 Release 验收两端脚本、固定版本、静默安装、手动安装和卸载 |
 
-ci.yml 在 Push / PR 检查前端格式、类型、测试与构建，以及双端 Rust 检查和测试。release.yml 由 v* 标签触发，校验版本一致后分别构建 Apple Silicon 和 Intel DMG、Windows x64 NSIS EXE 及 WiX MSI。所有平台成功后统一生成校验和、创建一次 GitHub Release 并上传产物。签名、公证凭据只通过受保护的发布环境提供，缺失时明确标记状态。系统关联、托盘、真实输入法和全局键需在交互式双端环境补验，CI 编译结果单独记录。
+ci.yml 在 Push 和 PR 验证格式、类型、测试和构建。main 上额外生成四份安装包，在 Apple Silicon 和 Windows 运行原生 PDF 测试。macOS 挂载 DMG 校验应用与架构，Windows 在临时机器安装和卸载 NSIS、MSI。汇总任务核对版本与文件名，限制每份安装包小于 20,000,000 字节，生成 SHA256SUMS，并保留 verified-release 产物七天。
+
+release.yml 由 v* 标签触发，只复用同一提交上成功的 main 构建。复算并比对校验和后创建草稿、上传并公开发布。若产物已过期，先在 main 重跑 CI。发行签名与公证尚未配置。发布后可手动触发 install.yml 在临时机器上验证最新版本与固定版本的一键安装。详见[第四阶段验证记录](stage4-verification.md)。

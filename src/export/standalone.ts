@@ -13,6 +13,7 @@ interface Snapshot {
   name: string;
   theme: Theme;
   font: number;
+  format?: "html" | "pdf";
 }
 async function inlineMath() {
   const { default: css } = await import("katex/dist/katex.min.css?raw");
@@ -99,13 +100,19 @@ export async function standalone(snapshot: Snapshot) {
   populate(root, snapshot);
   document.body.append(root);
   try {
-    let warnings = root.querySelectorAll(".image-fallback").length;
+    const issues: string[] = [];
+    function warn(node: Element, description: string) {
+      const line = node.closest<HTMLElement>("[data-source-line]")?.dataset.sourceLine;
+      issues.push((line ? "第 " + line + " 行 · " : "") + description.slice(0, 72));
+    }
+    root.querySelectorAll(".image-fallback").forEach((n) => warn(n, "外部图片"));
+    if (snapshot.format === "pdf") root.querySelector("details.yaml")?.setAttribute("open", "");
     let math = "";
     for (const img of root.querySelectorAll<HTMLImageElement>("img[data-path]")) {
       try {
         await embed(img, snapshot.key);
       } catch {
-        warnings++;
+        warn(img, img.alt);
         img.replaceWith(document.createTextNode(img.alt + "（图片未加载）"));
       }
     }
@@ -115,7 +122,7 @@ export async function standalone(snapshot: Snapshot) {
       math = await inlineMath();
       for (const formula of formulas) {
         await typeset(formula);
-        if (formula.querySelector(".katex-error")) warnings++;
+        if (formula.querySelector(".katex-error")) warn(formula, "数学公式");
       }
     }
     for (const code of root.querySelectorAll<HTMLElement>("code[data-language]")) {
@@ -124,9 +131,9 @@ export async function standalone(snapshot: Snapshot) {
         try {
           const { diagram } = await import("../reader/enrich");
           await diagram(code);
-          if (!code.closest("pre")?.hidden) warnings++;
+          if (!code.closest("pre")?.hidden) warn(code, "Mermaid 图表");
         } catch {
-          warnings++;
+          warn(code, "Mermaid 图表");
         }
       } else if (lang !== "text" && (code.textContent?.length ?? 0) < 256000) {
         const { colorize } = await import("../reader/highlight");
@@ -136,24 +143,23 @@ export async function standalone(snapshot: Snapshot) {
     root
       .querySelectorAll("button,pre[hidden],span[data-source-line]:empty")
       .forEach((n) => n.remove());
-    root.querySelectorAll("a[href]").forEach((link) => {
-      if (!/^(#|https?:\/\/|mailto:)/i.test(link.getAttribute("href")!))
-        link.removeAttribute("href");
-    });
+    const sections = new Map<string, string>();
     root.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach((node, i) => {
       node.id = "section-" + i;
-      const slug = node.textContent?.toLowerCase().replace(/\s+/g, "-");
-      for (const link of root.querySelectorAll("a[href^='#']")) {
-        if (link.getAttribute("href") === "#" + encodeURI(slug ?? ""))
-          link.setAttribute("href", "#" + node.id);
-      }
+      const slug = "#" + encodeURI(node.textContent?.toLowerCase().replace(/\s+/g, "-") ?? "");
+      if (!sections.has(slug)) sections.set(slug, "#" + node.id);
+    });
+    root.querySelectorAll("a[href]").forEach((link) => {
+      const href = link.getAttribute("href")!;
+      if (!/^(#|https?:\/\/|mailto:)/i.test(href)) link.removeAttribute("href");
+      else if (sections.has(href)) link.setAttribute("href", sections.get(href)!);
     });
     const { theme, font, name } = snapshot;
     const title = document.createElement("title");
     title.textContent = name;
     const tokens = `:root{color-scheme:${theme.dark ? "dark" : "light"};--ink:${theme.ink};--paper:${theme.paper};--accent:${theme.accent};--size:${font}px;--code:${theme.dark ? "#ffaabc" : "#994355"};--keyword:${theme.dark ? "#d5aaff" : "#7840a8"};--string:${theme.dark ? "#81deba" : "#14644d"}}`;
     const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">${title.outerHTML}<style>${tokens}${typography}${math}${print}</style></head><body><article class="paper">${root.innerHTML}</article></body></html>`;
-    return { html, warnings };
+    return { html, warnings: issues.length, issues: issues.slice(0, 6).join("\n") };
   } finally {
     root.remove();
   }

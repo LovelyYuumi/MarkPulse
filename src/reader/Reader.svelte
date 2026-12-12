@@ -4,8 +4,13 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import type { Tab } from "../documents/tab.svelte";
   import { render } from "./render";
-  let { tab, report, text }: { tab: Tab; report: (e: unknown) => void; text: string } = $props();
-  const html = $derived(render(text));
+  let {
+    tab,
+    report,
+    text,
+    prepared,
+  }: { prepared?: string; tab: Tab; report: (e: unknown) => void; text: string } = $props();
+  const html = $derived(prepared ?? render(text));
   let article: HTMLElement;
 
   function activate(event: MouseEvent) {

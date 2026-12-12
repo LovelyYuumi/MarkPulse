@@ -6,7 +6,11 @@
 
 为 macOS 与 Windows 设计的 Markdown 阅读与源码编辑器。双击文件先读正文，按 **⌘E** 或 **Ctrl+E** 进入源码。文档留在原来的目录中，无需建库或导入。
 
-**开发预览版** · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**v0.1.0 下载**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.0) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+
+![MarkPulse 极光流体主题中的中英文笔记](docs/images/aurora.png)
+
+[安装](#安装) · [快捷键](#快捷键) · [主题](#主题与窗口) · [本地运行](#本地运行)
 
 ## 当前功能
 
@@ -16,7 +20,9 @@
 - 监测外部修改。未修改的标签自动重载，有本地编辑时可保留、重新加载或另存为。覆盖前重新核对磁盘版本，使用同目录临时文件和原子替换。
 - Markdown 分屏按源码行双向定位，拖动中线调整宽度，双击恢复等分。大纲、折叠的 YAML Frontmatter、KaTeX 公式和 Mermaid 图表可用[示例文档](tests/fixtures/stage3.md)试读。
 - 在 Markdown 源码区粘贴或拖入图片，保存到文档同级的 `assets/` 并插入相对链接。单张图片上限 32 MiB，未命名文档会先提示保存。撤销插入不会删除已保存的图片。
-- 当前界面为简体中文。预览阶段建议使用重要文档的副本试用。
+- 右键点击文件标签，选择「在 Finder 中显示」或「在文件资源管理器中显示」定位原文件。也可以复制路径、按 F2 重命名。默认选中文件名并保留扩展名。重命名保留未保存的编辑，不会替你保存或覆盖同名文件。
+- 在文件菜单导出独立 HTML 或 PDF，包含操作当时尚未保存的内容。HTML 保留主题配色和可折叠的 Frontmatter，PDF 使用适合打印的浅色排版并展开 Frontmatter。二者都包含可读取的本地图片、公式和静态图表。导出前请检查文档元数据和图片是否适合分享。
+- 当前界面为简体中文。
 
 ## 支持的文件
 
@@ -29,11 +35,11 @@
 | 代码与补丁 · JS、TS、Python、Rust、Go、Shell、SQL、CSS、HTML、Diff 等 | 只读源码，按需加载语言高亮 |
 | 无扩展名或其他后缀 | 在打开面板选「所有文件」，按 UTF-8 纯文本读写 |
 
-所有类型共用读写切换、保存保护、标签和窗口。超过 16 MiB 时先询问是否加载全文。较长的非 Markdown 文件会跳过高亮，直接显示原文。暂不支持 PDF、Office 文档、音视频、非 UTF-8 或包含 NUL 的文件。不会把代码文件注册为 IDE 的替代默认程序。
+所有类型共用读写切换、保存保护、标签和窗口。超过 16 MiB 时先询问是否加载全文。较长的非 Markdown 文件会跳过高亮，直接显示原文。不能打开 PDF、Office 文档、音视频、非 UTF-8 或包含 NUL 的文件。不会把代码文件注册为 IDE 的替代默认程序。
 
 ## 安装
 
-> **开发预览** · 一键命令需要脚本已合入 main 且对应版本已发布到 [GitHub Releases](https://github.com/LovelyYuumi/MarkPulse/releases)。若还没有安装包，请先[从源码运行](#本地运行)。下文用 `v0.1.0` 演示命名，请换成实际发布的版本。
+> 支持 macOS 13 及以上版本（Apple Silicon 和 Intel），以及安装了 WebView2 的 Windows x64。当前版本尚未使用正式发行证书签名或通过 Apple 公证。请从[官方发布页](https://github.com/LovelyYuumi/MarkPulse/releases/latest)核对来源。
 
 ### 方式一 · 一键安装命令（推荐）
 
@@ -97,7 +103,7 @@ macOS 在 Finder 中选中一份 Markdown 文件，打开「显示简介 → 打
 
 ## 卸载与数据位置
 
-先保存文档并退出。macOS 将 `/Applications/MarkPulse.app` 或 `~/Applications/MarkPulse.app` 移到废纸篓。Windows 在「设置 → 应用 → 已安装的应用」找到 MarkPulse，选择「卸载」。便携预览版只需移除解压目录。
+先保存文档并退出。macOS 将 `/Applications/MarkPulse.app` 或 `~/Applications/MarkPulse.app` 移到废纸篓。Windows 在「设置 → 应用 → 已安装的应用」找到 MarkPulse，选择「卸载」。
 
 原文档始终保留在你选择的目录。偏好更改写入应用配置目录下的 settings.json，不包含文档正文。下表列出配置目录和可能由系统 WebView 创建的数据目录。它们可能不存在。若需彻底清理，请先核对并备份其中的内容，仅移除属于 MarkPulse 的目录，不要删除原文档或同级 `assets/`。
 
@@ -127,6 +133,8 @@ pnpm tauri dev
 | 打开 | ⌘O | Ctrl+O |
 | 阅读 / 源码 | ⌘E | Ctrl+E |
 | 保存 / 另存为 | ⌘S / ⇧⌘S | Ctrl+S / Ctrl+Shift+S |
+| 重命名 / 定位文件 | F2 / ⇧⌘R | F2 / Ctrl+Shift+R |
+| 导出 HTML / PDF | ⇧⌘E / ⌥⌘P | Ctrl+Shift+E / Ctrl+Alt+P |
 | 将标签拆到新窗口 | ⇧⌘D | Ctrl+Shift+D |
 | 关闭标签 | ⌘W | Ctrl+W |
 | 选择标签 | ⌘1…9 | Ctrl+1…9 |
@@ -145,12 +153,16 @@ pnpm tauri dev
 
 ## 主题与窗口
 
+![同一篇文档在十套主题中的界面截图轮播](docs/images/themes.gif)
+
+[纸白截图](docs/images/white.png) · [赛博霓虹截图](docs/images/neon.png) · [极光流体截图](docs/images/aurora.png)
+
 纸白、暖纸、静谧深灰、午夜纯黑和北欧冷雾适合长时间读写。赛博霓虹、极光流体、深空星轨、复古终端和落樱光斑提供可选动态背景。
 
 - 打开画廊，悬停或用方向键预览，回车应用，Esc 取消。每组点亮一颗星，再用标题栏的星光按钮切换两组收藏。
 - 选择完整、轻度或仅配色。系统启用减少动态效果或窗口失焦时，动态背景停止运行。
 - 在设置中选择关闭时隐藏到托盘，或点击唤出组合键重新录制。10 秒内再次按下新组合验证，失败时保留旧键。托盘可显示所有窗口或退出应用。
 
-HTML 与 PDF 导出留在后续版本。详见[架构设计](docs/architecture.zh-CN.md)和[贡献指南](CONTRIBUTING.md)。
+[性能测试与验证范围](docs/stage4-verification.md) · [架构设计](docs/architecture.zh-CN.md) · [贡献指南](CONTRIBUTING.md)。
 
 [MIT 许可证](LICENSE) · [变更日志](CHANGELOG.md) · [反馈问题](https://github.com/LovelyYuumi/MarkPulse/issues/new/choose)

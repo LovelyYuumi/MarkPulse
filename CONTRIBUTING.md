@@ -26,3 +26,7 @@ For file-handling changes, use disposable fixtures to cover UTF-8 BOM, LF, CRLF,
 - Include before and after images for UI changes. Check keyboard focus and text contrast.
 - Never include tokens, signing material, unrelated local paths or private documents in reports.
 - Contributions are distributed under the [MIT license](LICENSE).
+
+## Release checks
+
+See the [benchmark and platform coverage](docs/stage4-verification.md). Main builds retain a verified installer set for seven days. Tag the same commit after the three desktop jobs and manifest check succeed. If artifacts expire, rerun CI on the same main revision first. The Release workflow verifies the version and hashes again. Run **Test published installers** after publication to exercise the latest and pinned installers on fresh hosted machines.

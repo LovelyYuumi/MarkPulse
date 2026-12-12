@@ -155,8 +155,7 @@ for (const name of ["softbreak", "hardbreak"]) {
     tokens[i].attrGet("data-source-line") +
     '"></span>';
 }
-export function headings(text: string) {
-  const tokens = md.parse(text, {});
+function collectHeadings(tokens: ReturnType<typeof md.parse>) {
   return tokens.flatMap((t, i) =>
     t.type === "heading_open" && t.map
       ? [
@@ -172,4 +171,17 @@ export function headings(text: string) {
 
 export function render(text: string) {
   return md.render(text);
+}
+
+export function headings(text: string) {
+  return collectHeadings(md.parse(text, {}));
+}
+
+export function compilePreview(text: string, outline: boolean, split: boolean) {
+  const env = {};
+  const tokens = md.parse(text, env);
+  return {
+    html: split ? md.renderer.render(tokens, md.options, env) : undefined,
+    toc: outline ? collectHeadings(tokens) : undefined,
+  };
 }

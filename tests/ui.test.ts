@@ -359,3 +359,26 @@ describe("file actions", () => {
     expect(document.querySelector(".tabname")?.textContent).toContain(".env");
   });
 });
+it("edits large documents at multiple ranges, immediately splits and restores the original on undo", async () => {
+  const original = "# Original\n" + "A long line of text.\n".repeat(3500);
+  await launch("/notes.md", original);
+  click("源码");
+  await vi.waitFor(() => expect(document.querySelector(".cm-editor")).toBeTruthy());
+  const { EditorView } = await import("@codemirror/view");
+  const view = EditorView.findFromDOM(document.querySelector(".cm-editor")!)!;
+  view.dispatch({
+    changes: [
+      { from: 2, to: 10, insert: "Changed" },
+      { from: original.length, insert: "End" },
+    ],
+  });
+  await tick();
+  click("双栏分屏");
+  await tick();
+  expect(document.querySelector(".paper h1")?.textContent).toBe("Changed");
+  expect(document.querySelector(".paper")?.textContent).toContain("End");
+  const { undo } = await import("@codemirror/commands");
+  undo(view);
+  await tick();
+  expect(document.querySelector(".close i")).toBeNull();
+});
