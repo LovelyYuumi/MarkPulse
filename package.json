@@ -1,0 +1,50 @@
+{
+  "name": "markpulse",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@12.23.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "test": "vitest run",
+    "format": "prettier --write src tests *.ts *.js *.json index.html",
+    "format:check": "prettier --check src tests *.ts *.js *.json index.html",
+    "lint": "eslint src tests",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@codemirror/commands": "^6",
+    "@codemirror/lang-markdown": "^6",
+    "@codemirror/language": "^6",
+    "@codemirror/state": "^6",
+    "@codemirror/view": "^6",
+    "@lezer/highlight": "^1",
+    "@tauri-apps/api": "^2",
+    "@tauri-apps/plugin-dialog": "^2",
+    "@tauri-apps/plugin-opener": "^2",
+    "markdown-it": "^14",
+    "markdown-it-footnote": "^4",
+    "highlight.js": "^11",
+    "svelte": "^5",
+    "lucide-svelte": "^0.545.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "@sveltejs/vite-plugin-svelte": "^6",
+    "@types/markdown-it": "^14",
+    "@types/markdown-it-footnote": "^3",
+    "typescript": "^5.9",
+    "vite": "^7",
+    "vitest": "^4",
+    "svelte-check": "^4",
+    "prettier": "^3",
+    "prettier-plugin-svelte": "^3",
+    "eslint": "^9",
+    "eslint-plugin-svelte": "^3",
+    "typescript-eslint": "^8",
+    "@eslint/js": "^9"
+  }
+}

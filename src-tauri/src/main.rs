@@ -1,0 +1,444 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod files;
+mod workspace;
+
+use files::{Result, EXTENSIONS};
+use serde_json::{json, Value};
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tauri::{
+    AppHandle, Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+};
+use tauri_plugin_dialog::DialogExt;
+use workspace::{focus, id, lock, send, Workspace};
+
+fn label() -> String {
+    format!("main-{}", id())
+}
+
+fn create(app: &AppHandle, name: &str) -> Result<()> {
+    let builder = WebviewWindowBuilder::new(app, name, tauri::WebviewUrl::default())
+        .title("MarkPulse")
+        .inner_size(1050., 760.)
+        .min_inner_size(490., 340.)
+        .on_navigation(|url| {
+            matches!(
+                (url.scheme(), url.host_str()),
+                ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))
+            ) || (cfg!(debug_assertions)
+                && url.origin().ascii_serialization() == "http://localhost:1420")
+        });
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(tauri::TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(tauri::LogicalPosition::new(16., 21.));
+    #[cfg(windows)]
+    let builder = builder.decorations(false);
+    builder.build().map_err(|e| e.to_string())?;
+    recent(app, name);
+    Ok(())
+}
+
+fn recent(app: &AppHandle, name: &str) {
+    let state = app.state::<Workspace>();
+    let mut order = lock(&state.recent);
+    order.retain(|n| n != name);
+    order.push(name.to_owned());
+}
+
+fn last(app: &AppHandle) -> Option<String> {
+    lock(&app.state::<Workspace>().recent).last().cloned()
+}
+
+fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
+    // Finder may send Opened before Tauri runs setup. Serialize the handoff with setup.
+    let workspace = app.state::<Workspace>();
+    let mut startup = lock(&workspace.startup);
+    let Some(target) = target.or_else(|| last(app)) else {
+        startup.extend(paths);
+        return;
+    };
+    drop(startup);
+    if paths.is_empty() {
+        focus(app, &target);
+        return;
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<Workspace>();
+        let mut active = target.clone();
+        for path in paths {
+            let result = lock(&state.books).open(&target, &path);
+            match result {
+                Ok((owner, msg)) => {
+                    active = owner.clone();
+                    send(&app, &owner, msg);
+                }
+                Err(error) => send(
+                    &app,
+                    &target,
+                    json!({"type":"error","message":format!("{} · {}",path.display(),error)}),
+                ),
+            }
+        }
+        focus(&app, &active);
+    });
+}
+fn arguments(args: impl Iterator<Item = String>, cwd: &Path) -> Vec<PathBuf> {
+    args.skip(1)
+        .map(|s| cwd.join(s))
+        .filter(|p| files::markdown(p))
+        .collect()
+}
+
+#[tauri::command]
+fn mail(window: WebviewWindow, state: State<Workspace>) -> Vec<Value> {
+    lock(&state.inbox)
+        .remove(window.label())
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn open_files(window: WebviewWindow) -> Result<()> {
+    let dialog = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .add_filter("Markdown", EXTENSIONS);
+    if let Some(paths) = dialog.blocking_pick_files() {
+        route(
+            window.app_handle(),
+            Some(window.label().into()),
+            paths
+                .into_iter()
+                .filter_map(|p| p.into_path().ok())
+                .collect(),
+        );
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn draft(window: WebviewWindow, state: State<Workspace>) -> u64 {
+    lock(&state.books).new_tab(window.label(), None)
+}
+
+#[tauri::command]
+async fn new_window(app: AppHandle) -> Result<()> {
+    let name = label();
+    send(&app, &name, json!({"type":"draft"}));
+    create(&app, &name)
+}
+
+#[tauri::command]
+async fn save(
+    window: WebviewWindow,
+    state: State<'_, Workspace>,
+    key: u64,
+    text: String,
+    save_as: bool,
+) -> Result<Option<PathBuf>> {
+    let original = lock(&state.books).path(window.label(), key)?;
+    let path = if let Some(old) = original.as_ref().filter(|_| !save_as) {
+        old.clone()
+    } else {
+        let mut picker = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .add_filter("Markdown", EXTENSIONS);
+        if let Some(path) = &original {
+            if let Some(dir) = path.parent() {
+                picker = picker.set_directory(dir);
+            }
+            picker = picker.set_file_name(path.file_name().unwrap_or_default().to_string_lossy());
+        } else {
+            picker = picker.set_file_name("Untitled.md");
+        }
+        let Some(dest) = picker.blocking_save_file() else {
+            return Ok(None);
+        };
+        let mut dest = dest.into_path().map_err(|e| e.to_string())?;
+        if dest.extension().is_none() {
+            dest.set_extension("md");
+            if dest.exists() {
+                return Err("同名 .md 文件已存在，请输入完整扩展名后确认覆盖。".into());
+            }
+        }
+        dest
+    };
+    lock(&state.books)
+        .save(window.label(), key, &path, &text)
+        .map(Some)
+}
+
+#[tauri::command]
+fn close_tab(window: WebviewWindow, state: State<Workspace>, key: u64) -> Result<()> {
+    lock(&state.books).close(window.label(), key)
+}
+
+fn rollback(app: &AppHandle, to: &str) {
+    let state = app.state::<Workspace>();
+    let result = lock(&state.books).finish(to, false);
+    if let Ok((from, key)) = result {
+        lock(&state.inbox).remove(to);
+        send(app, &from, json!({"type":"cancelMove","id":key}));
+        if let Some(w) = app.get_webview_window(to) {
+            let _ = w.destroy();
+        }
+        focus(app, &from);
+    }
+}
+
+#[tauri::command]
+async fn detach(
+    window: WebviewWindow,
+    state: State<'_, Workspace>,
+    key: u64,
+    snapshot: Value,
+) -> Result<()> {
+    let to = label();
+    let app = window.app_handle().clone();
+    lock(&state.books).begin(window.label(), key, &to)?;
+    send(
+        &app,
+        &to,
+        json!({"type":"receive","id":key,"snapshot":snapshot}),
+    );
+    if let Err(err) = create(&app, &to) {
+        rollback(&app, &to);
+        return Err(err);
+    }
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(15));
+        rollback(&app, &to);
+    });
+    Ok(())
+}
+#[tauri::command]
+fn accept(window: WebviewWindow, state: State<Workspace>) -> Result<()> {
+    let (from, key) = lock(&state.books).finish(window.label(), true)?;
+    send(window.app_handle(), &from, json!({"type":"moved","id":key}));
+    Ok(())
+}
+
+#[tauri::command]
+async fn finish_window(window: WebviewWindow, quit: bool) -> Result<()> {
+    let app = window.app_handle().clone();
+    let other = app
+        .webview_windows()
+        .keys()
+        .find(|k| *k != window.label())
+        .cloned();
+    window.destroy().map_err(|e| e.to_string())?;
+    if let Some(name) = other.filter(|_| quit) {
+        focus(&app, &name);
+        send(&app, &name, json!({"type":"quit"}));
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn image_bytes(
+    window: WebviewWindow,
+    state: State<'_, Workspace>,
+    key: u64,
+    relative: String,
+) -> Result<tauri::ipc::Response> {
+    let path = lock(&state.books)
+        .path(window.label(), key)?
+        .ok_or("未保存的文档")?;
+    let root = path.parent().ok_or("无效路径")?;
+    let rel = Path::new(&relative);
+    if rel.components().any(|c| {
+        !matches!(
+            c,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    }) {
+        return Err("图片超出文档目录".into());
+    }
+    let path = dunce::canonicalize(root.join(rel)).map_err(|e| e.to_string())?;
+    let ext = path
+        .extension()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    if !path.starts_with(root)
+        || !path.is_file()
+        || !matches!(
+            ext.as_str(),
+            "jpg" | "jpeg" | "png" | "webp" | "gif" | "avif"
+        )
+        || path.metadata().map_err(|e| e.to_string())?.len() > 32 * 1024 * 1024
+    {
+        return Err("不支持的图片或图片过大".into());
+    }
+    std::fs::read(path)
+        .map(tauri::ipc::Response::new)
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(target_os = "macos")]
+fn menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
+    let main = SubmenuBuilder::new(app, "MarkPulse")
+        .about(None)
+        .separator()
+        .hide()
+        .hide_others()
+        .show_all()
+        .separator()
+        .item(&MenuItem::with_id(
+            app,
+            "quit",
+            "退出 MarkPulse",
+            true,
+            Some("Cmd+Q"),
+        )?)
+        .build()?;
+    let mut file = SubmenuBuilder::new(app, "文件");
+    for (id, title, shortcut) in [
+        ("draft", "新建", "Cmd+N"),
+        ("window", "新建窗口", "Cmd+Shift+N"),
+        ("openFile", "打开…", "Cmd+O"),
+        ("save", "保存", "Cmd+S"),
+        ("saveAs", "另存为…", "Cmd+Shift+S"),
+        ("close", "关闭标签", "Cmd+W"),
+    ] {
+        file = file.item(&MenuItem::with_id(app, id, title, true, Some(shortcut))?);
+    }
+    let edit = SubmenuBuilder::new(app, "编辑")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+    let window = SubmenuBuilder::new(app, "窗口")
+        .minimize()
+        .maximize()
+        .fullscreen()
+        .build()?;
+    app.set_menu(
+        MenuBuilder::new(app)
+            .item(&main)
+            .item(&file.build()?)
+            .item(&edit)
+            .item(&window)
+            .build()?,
+    )?;
+    app.on_menu_event(|app, event| {
+        if let Some(name) = last(app) {
+            send(app, &name, json!({"type":event.id().as_ref()}));
+        }
+    });
+    Ok(())
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            route(app, None, arguments(args.into_iter(), Path::new(&cwd)));
+        }))
+        .manage(Workspace::default())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(tauri::generate_handler![
+            mail,
+            open_files,
+            draft,
+            new_window,
+            save,
+            close_tab,
+            detach,
+            accept,
+            finish_window,
+            image_bytes
+        ])
+        .setup(|app| {
+            #[cfg(target_os = "macos")]
+            menu(app)?;
+            let name = label();
+            create(app.handle(), &name)?;
+            let mut args = std::mem::take(&mut *lock(&app.state::<Workspace>().startup));
+            args.extend(arguments(std::env::args(), &std::env::current_dir()?));
+            if !args.is_empty() {
+                route(app.handle(), Some(name), args);
+            }
+            Ok(())
+        })
+        .on_window_event(|win, event| {
+            let app = win.app_handle();
+            let name = win.label();
+            match event {
+                WindowEvent::Focused(true) => recent(app, name),
+                WindowEvent::CloseRequested { api, .. } => {
+                    api.prevent_close();
+                    send(app, name, json!({"type":"closeWindow"}));
+                }
+                WindowEvent::Destroyed => {
+                    let state = app.state::<Workspace>();
+                    lock(&state.recent).retain(|v| v != name);
+                    lock(&state.inbox).remove(name);
+                    rollback(app, name);
+                    lock(&state.books).remove_window(name);
+                }
+                WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                    route(app, Some(name.into()), paths.clone());
+                }
+                _ => (),
+            }
+        })
+        .build(tauri::generate_context!())
+        .expect("MarkPulse startup failed")
+        .run(|app, event| match event {
+            #[cfg(target_os = "macos")]
+            RunEvent::Opened { urls } => route(
+                app,
+                None,
+                urls.into_iter()
+                    .filter_map(|u| u.to_file_path().ok())
+                    .collect(),
+            ),
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => {
+                if let Some(name) = last(app) {
+                    focus(app, &name);
+                }
+            }
+            RunEvent::ExitRequested { api, .. } => {
+                if let Some(name) = last(app) {
+                    api.prevent_exit();
+                    send(app, &name, json!({"type":"quit"}));
+                }
+            }
+            _ => (),
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn forwarded_paths_use_launch_directory_and_keep_spaces() {
+        let base = Path::new("notes");
+        let args = [
+            "markpulse.exe",
+            "中文 #1.md",
+            "b.markdown",
+            "c.MDOWN",
+            "d.mkd",
+            "other.txt",
+        ];
+        let result = arguments(args.into_iter().map(String::from), base);
+        assert_eq!(result.len(), 4);
+        assert_eq!(result[0], base.join("中文 #1.md"));
+    }
+}

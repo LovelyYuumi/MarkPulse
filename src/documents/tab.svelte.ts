@@ -1,0 +1,47 @@
+import type { EditorState } from "@codemirror/state";
+
+export interface Snapshot {
+  path: string | null;
+  text: string;
+  saved: string;
+  editing: boolean;
+  readTop: number;
+  sourceTop: number;
+  history?: unknown;
+}
+export class Tab {
+  readonly id!: number;
+  path = $state<string | null>(null);
+  text = $state("");
+  saved = $state("");
+  editing = $state(false);
+  moving = $state(false);
+  saving = $state(false);
+  readTop = 0;
+  sourceTop = 0;
+  editor?: EditorState;
+  history?: unknown;
+  dirty = $derived(this.text !== this.saved);
+  name = $derived(this.path?.split(/[\\/]/).pop() ?? "未命名 " + this.id);
+  constructor(id: number, init: Partial<Snapshot> = {}) {
+    this.id = id;
+    this.text = init.text ?? "";
+    this.path = init.path ?? null;
+    this.editing = init.editing ?? !init.path;
+    this.saved = init.saved ?? this.text;
+    this.readTop = init.readTop ?? 0;
+    this.sourceTop = init.sourceTop ?? 0;
+    this.history = init.history;
+  }
+  snapshot(history?: unknown): Snapshot {
+    return {
+      path: this.path,
+      text: this.text,
+      saved: this.saved,
+      editing: this.editing,
+      readTop: this.readTop,
+      sourceTop: this.sourceTop,
+      history: history ?? this.history,
+    };
+  }
+}

@@ -1,0 +1,69 @@
+import { EditorState } from "@codemirror/state";
+import {
+  EditorView,
+  keymap,
+  drawSelection,
+  highlightActiveLine,
+  lineNumbers,
+} from "@codemirror/view";
+import {
+  history,
+  historyField,
+  historyKeymap,
+  defaultKeymap,
+  indentWithTab,
+} from "@codemirror/commands";
+import { markdown } from "@codemirror/lang-markdown";
+import { HighlightStyle, syntaxHighlighting, bracketMatching } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
+import type { Tab } from "../documents/tab.svelte";
+
+const fields = { history: historyField };
+const colors = HighlightStyle.define([
+  { tag: tags.heading, color: "var(--accent)", fontWeight: "700" },
+  { tag: tags.emphasis, fontStyle: "italic" },
+  { tag: tags.strong, fontWeight: "bold" },
+  { tag: [tags.link, tags.url], color: "var(--accent)", textDecoration: "underline" },
+  { tag: [tags.monospace, tags.literal], color: "var(--code)" },
+  { tag: [tags.quote, tags.comment, tags.meta], color: "var(--muted)" },
+  { tag: tags.strikethrough, textDecoration: "line-through" },
+]);
+const extensions = [
+  lineNumbers(),
+  history(),
+  drawSelection(),
+  highlightActiveLine(),
+  bracketMatching(),
+  EditorView.lineWrapping,
+  markdown(),
+  syntaxHighlighting(colors),
+  keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
+  EditorView.contentAttributes.of({ "aria-label": "Markdown 源码", spellcheck: "false" }),
+];
+export function serialize(tab: Tab) {
+  return tab.editor?.toJSON(fields);
+}
+export function mountEditor(parent: HTMLElement, tab: Tab) {
+  const config = [
+    ...extensions,
+    EditorView.updateListener.of((update) => {
+      tab.editor = update.state;
+      if (update.docChanged) tab.text = update.state.doc.toString();
+    }),
+  ];
+  const state =
+    tab.editor ??
+    (tab.history
+      ? EditorState.fromJSON(tab.history, { extensions: config }, fields)
+      : EditorState.create({ doc: tab.text, extensions: config }));
+  tab.history = undefined;
+  tab.editor = state;
+  const view = new EditorView({ parent, state });
+  view.scrollDOM.scrollTop = tab.sourceTop;
+  view.focus();
+  return () => {
+    tab.sourceTop = view.scrollDOM.scrollTop;
+    tab.editor = view.state;
+    view.destroy();
+  };
+}

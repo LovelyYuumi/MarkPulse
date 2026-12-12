@@ -1,0 +1,29 @@
+name: Theme or feature suggestion
+description: Suggest a reading experience, visual theme or workflow improvement.
+title: "[Proposal] "
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Theme
+        - Reading and editing
+        - Keyboard and windows
+        - File handling
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Proposed behavior
+      description: For themes, include colors, contrast and how the theme should look with motion off.
+    validations:
+      required: true
