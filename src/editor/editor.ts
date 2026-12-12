@@ -48,7 +48,7 @@ const extensions = [
 export function serialize(tab: Tab) {
   return tab.editor?.toJSON(fields);
 }
-export function mountEditor(parent: HTMLElement, tab: Tab) {
+function editorState(tab: Tab) {
   const config = [
     ...extensions,
     EditorView.updateListener.of((update) => {
@@ -63,9 +63,29 @@ export function mountEditor(parent: HTMLElement, tab: Tab) {
       : EditorState.create({ doc: tab.text, extensions: config }));
   tab.history = undefined;
   tab.editor = state;
+  return state;
+}
+
+export function replaceDocument(tab: Tab, text: string) {
+  const state = tab.view?.state ?? editorState(tab);
+  if (text === state.doc.toString()) return;
+  const transaction = state.update({
+    changes: { from: 0, to: state.doc.length, insert: text },
+    userEvent: "input.format",
+  });
+  if (tab.view) tab.view.dispatch(transaction);
+  else {
+    tab.editor = transaction.state;
+    tab.text = text;
+  }
+}
+
+export function mountEditor(parent: HTMLElement, tab: Tab) {
+  const state = editorState(tab);
   const view = new EditorView({ parent, state });
+  tab.view = view;
   view.scrollDOM.scrollTop = tab.sourceTop;
-  view.focus();
+  if (!document.querySelector(".findbar,dialog[open]")) view.focus();
   let generation = 0;
   return {
     async setLanguage(language: Language) {
@@ -76,7 +96,8 @@ export function mountEditor(parent: HTMLElement, tab: Tab) {
     destroy() {
       generation++;
       tab.sourceTop = view.scrollDOM.scrollTop;
-      tab.editor = view.state;
+      if (tab.text === view.state.doc.toString()) tab.editor = view.state;
+      if (tab.view === view) tab.view = undefined;
       view.destroy();
     },
   };

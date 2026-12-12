@@ -4,6 +4,10 @@
 
 ### Added
 
+- Source-line synchronized split view, outline, frontmatter, KaTeX, Mermaid and local image insertion.
+- Structured JSON/JSONC and CSV/TSV readers, text search, replacement and command palette.
+- Ten themes with a live gallery, optional effects, favorites and system appearance.
+- Native tray controls, global shortcut recording, settings and file change monitoring.
 - UTF-8 text support for logs, code, configuration files, CSV/TSV, JSON/JSONC and arbitrary text extensions. Non-Markdown content stays literal.
 - On-demand editor languages, a four-choice open dialog, large-file confirmation and binary protection for Save As.
 - Simplified Chinese as the default README, English documentation, macOS and Windows installation scripts and a version-tag release workflow.
@@ -15,6 +19,6 @@
 
 ### Known limits
 
-- A change on disk is detected when saving. Automatic reloading and conflict resolution are planned.
+- Native Windows interaction and installer verification are still pending. HTML and PDF export are planned.
 - Images must be inside the document directory. Remote images, raw HTML and active content are disabled.
 - This development preview has no signed installers or release tags.

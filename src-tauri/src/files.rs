@@ -109,6 +109,9 @@ pub struct FileInfo {
 }
 
 impl FileInfo {
+    pub fn version(&self) -> String {
+        self.digest.iter().map(|b| format!("{b:02x}")).collect()
+    }
     fn decode(path: PathBuf, bytes: &[u8]) -> Result<Self> {
         let raw = utf8_text(bytes)?;
         let bom = raw.starts_with('\u{feff}');

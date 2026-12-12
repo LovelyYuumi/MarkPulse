@@ -57,7 +57,7 @@
     border-radius: 0;
   }
   .verbatim .literal {
-    font: 15px/1.75 var(--mono);
+    font: calc(var(--size) - 2px)/1.75 var(--mono);
     white-space: pre;
     overflow-wrap: normal;
   }

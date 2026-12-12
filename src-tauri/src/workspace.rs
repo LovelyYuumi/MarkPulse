@@ -18,6 +18,8 @@ pub fn id() -> u64 {
 #[derive(Default)]
 pub struct Workspace {
     pub books: Mutex<Books>,
+    pub images: Mutex<HashMap<(String, u64), PathBuf>>,
+    pub closed: Mutex<HashMap<String, Vec<PathBuf>>>,
     pub inbox: Mutex<HashMap<String, Vec<Value>>>,
     pub recent: Mutex<Vec<String>>,
     pub startup: Mutex<Vec<PathBuf>>,
@@ -79,12 +81,48 @@ impl Books {
             json!({"type":"open","id":key,"file":self.docs[&key].file}),
         ))
     }
-    pub fn save(&mut self, label: &str, key: u64, path: &Path, text: &str) -> Result<PathBuf> {
+    pub fn watch_targets(&self) -> Vec<(String, u64, PathBuf)> {
+        self.docs
+            .iter()
+            .filter_map(|(id, d)| Some((d.owner.clone(), *id, d.file.as_ref()?.path.clone())))
+            .collect()
+    }
+    pub fn baseline(&self, label: &str, key: u64) -> Result<(Option<PathBuf>, String)> {
+        let d = self.owned(label, key)?;
+        Ok((
+            d.file.as_ref().map(|f| f.path.clone()),
+            d.file.as_ref().map(|f| f.version()).unwrap_or_default(),
+        ))
+    }
+    fn checked_version(&self, label: &str, key: u64, version: &str) -> Result<FileInfo> {
+        let path = self.path(label, key)?.ok_or("未保存文档")?;
+        let file = FileInfo::read(path.clone())?;
+        if file.path != path || file.version() != version {
+            return Err("磁盘内容再次变化，请重新确认。".into());
+        }
+        Ok(file)
+    }
+    pub fn reload(&mut self, label: &str, key: u64, version: &str) -> Result<()> {
+        let file = self.checked_version(label, key, version)?;
+        self.docs.get_mut(&key).unwrap().file = Some(file);
+        Ok(())
+    }
+    pub fn save(
+        &mut self,
+        label: &str,
+        key: u64,
+        path: &Path,
+        text: &str,
+        overwrite: Option<&str>,
+    ) -> Result<PathBuf> {
         let base = self.owned(label, key)?.file.as_ref();
         if self.transfers.values().any(|v| *v == key) {
             return Err("标签正在移至新窗口".into());
         }
-        let target = Target::prepare(path, base)?;
+        let confirmed = overwrite
+            .map(|version| self.checked_version(label, key, version))
+            .transpose()?;
+        let target = Target::prepare(path, confirmed.as_ref().or(base))?;
         if self
             .find(&target.path)
             .is_some_and(|(_, existing)| existing != key)
@@ -163,9 +201,26 @@ mod tests {
         assert_eq!(b.open("b", &p).unwrap().0, "a");
         b.begin("a", key, "c").unwrap();
         b.finish("c", true).unwrap();
-        assert!(b.save("a", key, &p, "stale").is_err());
+        assert!(b.save("a", key, &p, "stale", None).is_err());
         assert_eq!(b.open("a", &p).unwrap().0, "c");
         assert_eq!(b.docs.len(), 1);
+    }
+    #[test]
+    fn conflict_requires_exact_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("test.txt");
+        std::fs::write(&p, "initial").unwrap();
+        let mut b = Books::default();
+        let key = b.open("a", &p).unwrap().1["id"].as_u64().unwrap();
+        std::fs::write(&p, "first edit").unwrap();
+        let first = FileInfo::read(p.clone()).unwrap().version();
+        std::fs::write(&p, "second edit").unwrap();
+        assert!(b.save("a", key, &p, "local", Some(&first)).is_err());
+        assert!(b.reload("a", key, &first).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "second edit");
+        let second = FileInfo::read(p.clone()).unwrap().version();
+        b.save("a", key, &p, "local", Some(&second)).unwrap();
+        assert_eq!(std::fs::read_to_string(p).unwrap(), "local");
     }
     #[test]
     fn refuse_save_as_open_document() {
@@ -175,7 +230,7 @@ mod tests {
         let mut b = Books::default();
         b.open("a", &p).unwrap();
         let draft = b.new_tab("b", None);
-        assert!(b.save("b", draft, &p, "danger").is_err());
+        assert!(b.save("b", draft, &p, "danger", None).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "original");
         assert_eq!(b.path("b", draft).unwrap(), None);
     }

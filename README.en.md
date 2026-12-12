@@ -13,12 +13,14 @@ A desktop Markdown reader and source editor for macOS and Windows. Open a file, 
 - Open `.md`, `.markdown`, `.mdown` and `.mkd` files from the desktop, a file picker, the command line or a window drop.
 - Read tables, footnotes, task lists, strikethrough, links, highlighted code with a copy button, and relative images within the document directory.
 - Switch tabs, move a draft into a separate window and reopen a file to focus its existing tab.
-- Save UTF-8 documents using a temporary file and an atomic replacement. MarkPulse checks for external changes before saving. If the disk version differs, use Save As and compare the files.
+- Save UTF-8 documents using a temporary file and an atomic replacement. Unmodified tabs reload on external changes. If you have edits, keep the buffer, reload, or save a copy. The app checks the disk version again before replacing it.
+- Try [the rich document sample](tests/fixtures/stage3.md) for a source-linked split view, outline, collapsible frontmatter, math and Mermaid diagrams.
+- Paste or drop an image in the Markdown source pane to save it under the document’s assets/ directory and insert a relative link. Images are limited to 32 MiB. Undoing the insertion leaves the image file intact.
 - The current interface is in Simplified Chinese. Use a copy of important files while testing this preview.
 
 ## Text files
 
-The same editor can read and save UTF-8 text, logs, JSON/JSONC, CSV/TSV, YAML, TOML, XML, INI, dotfiles, source code and patches. Use **All files** for unknown extensions or extensionless paths. Markup in a text or HTML file stays literal. Files over 16 MiB require confirmation. Binary formats, PDF, Office documents and non-UTF-8 input are unsupported. Dedicated table and JSON structure views are planned.
+The same editor can read and save UTF-8 text, logs, JSON/JSONC, CSV/TSV, YAML, TOML, XML, INI, dotfiles, source code and patches. Use **All files** for unknown extensions or extensionless paths. Markup in a text or HTML file stays literal. Files over 16 MiB require confirmation. Binary formats, PDF, Office documents and non-UTF-8 input are unsupported. CSV and TSV readers support sticky headers, multiline records, search and split editing. JSON and JSONC support folding, error locations and undoable formatting.
 
 ## Installation
 
@@ -47,7 +49,7 @@ Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Ass
 
 ### Uninstall and data
 
-Save your files and quit. Move MarkPulse.app from Applications or ~/Applications to Trash, or use Windows Settings → Apps → Installed apps → MarkPulse → Uninstall. Your documents stay where you saved them. The preview has no separate preferences file yet. After backing up, you may remove the app-specific directories if present.
+Save your files and quit. Move MarkPulse.app from Applications or ~/Applications to Trash, or use Windows Settings → Apps → Installed apps → MarkPulse → Uninstall. Your documents stay where you saved them. Preferences are stored in settings.json inside the configuration directory. Document text is not stored there. After backing up, you may remove the app-specific directories if present.
 
 | OS | Configuration | WebView and cache |
 | --- | --- | --- |
@@ -79,13 +81,24 @@ Open [the sample document](tests/fixtures/first.md). Use `pnpm tauri build --bun
 | Close tab | ⌘W | Ctrl+W |
 | Select a tab | ⌘1…9 | Ctrl+1…9 |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| Reopen closed file | ⇧⌘T | Ctrl+Shift+T |
+| Split view | ⌘\ | Ctrl+\ |
+| Outline | ⇧⌘O | Ctrl+Shift+O |
+| Find / replace | ⌘F / ⌥⌘F | Ctrl+F / Ctrl+H |
+| Command palette | ⌘K or ⇧⌘P | Ctrl+K or Ctrl+Shift+P |
+| Shortcut reference / settings | ⌘/ or ⌘, | Ctrl+/ or Ctrl+, |
+| Theme gallery / toggle motion | ⇧⌘L / ⌥⌘L | Ctrl+Shift+L / Ctrl+Alt+L |
+| Increase / decrease / reset font size | ⌘= / ⌘- / ⌘0 | Ctrl+= / Ctrl+- / Ctrl+0 |
+| Global hide / show | ⌥⇧M | Alt+Shift+M |
 
-## Theme roadmap
+Use Space and Shift+Space to page through a document. Enable J/K scrolling in settings.
 
-**Paper White** is the current reading surface. Planned everyday themes include Warm Sepia, Graphite, Midnight OLED and Nordic Mist. Cyber Neon, Aurora Glass, Deep Space, Retro CRT and Sakura Drift will add optional motion.
+## Themes and windows
 
-<!-- Theme gallery screenshots and reduced-motion previews belong here once available. -->
+Paper White, Warm Sepia, Graphite, Midnight OLED and Nordic Mist are static. Cyber Neon, Aurora Glass, Deep Space, Retro CRT and Sakura Drift offer full, light or color-only effects. Motion stops when the window loses focus or the system requests reduced motion.
 
-Split view, synchronized scrolling, the command palette, global shortcut, file watching, math, diagrams, image insertion and export are planned. See [design notes in Chinese](docs/architecture.zh-CN.md) and [contributing](CONTRIBUTING.md).
+Preview a theme with the arrow keys, press Enter to apply or Escape to cancel. Star one theme per group and use the sparkle button to switch favorites. Settings also allow closing to the tray and recording a new global shortcut. Press it again within ten seconds to verify it before replacing the old binding.
+
+HTML and PDF export are planned. See [design notes in Chinese](docs/architecture.zh-CN.md) and [contributing](CONTRIBUTING.md).
 
 [MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/LovelyYuumi/MarkPulse/issues/new/choose)

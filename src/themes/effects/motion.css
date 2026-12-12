@@ -1,0 +1,158 @@
+.atmosphere {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+.atmosphere canvas {
+  width: 100%;
+  height: 100%;
+}
+[data-effect] #app {
+  position: relative;
+}
+[data-effect] main {
+  background: transparent;
+}
+[data-effect] .document {
+  margin: 12px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  background: color-mix(in srgb, var(--paper) 87%, transparent);
+  box-shadow: 0 14px 44px #09102b15;
+}
+[data-effect] .document:not(.split):has(.paper) {
+  max-width: 932px;
+  margin: 16px auto;
+  width: calc(100% - 32px);
+}
+[data-effect] .reader,
+[data-effect] .source {
+  background: transparent;
+}
+[data-effect] .home {
+  padding: 32px;
+  background: color-mix(in srgb, var(--paper) 88%, transparent);
+  border-radius: 20px;
+}
+[data-effect="aurora"] .atmosphere::before,
+[data-effect="sakura"] .atmosphere::before {
+  content: "";
+  position: absolute;
+  inset: -34%;
+  background:
+    radial-gradient(ellipse 46% 26% at 34% 36%, #2af7bdab, transparent),
+    radial-gradient(ellipse 42% 24% at 67% 49%, #7361fbd4, transparent),
+    radial-gradient(ellipse 40% 28% at 37% 75%, #05cce5c0, transparent);
+  animation: flow 18s ease-in-out infinite alternate;
+}
+[data-effect="aurora"][data-power="full"] .document {
+  backdrop-filter: blur(14px);
+  background: color-mix(in srgb, var(--paper) 77%, transparent);
+}
+[data-effect="aurora"] ::selection {
+  background: #b5f9f4;
+  color: #16293b;
+  text-shadow: 0 0 5px white;
+}
+[data-effect="sakura"] .atmosphere::before {
+  background:
+    radial-gradient(circle at 22% 55%, #fff9 0 2%, transparent 3%),
+    radial-gradient(circle at 80% 26%, #fffa 0 4%, transparent 6%),
+    radial-gradient(circle at 30% 74%, #fff9 0 5%, transparent 7%),
+    linear-gradient(120deg, #ffb7cd, #ffe4d9, #ffbfd7);
+}
+[data-effect="space"] .atmosphere {
+  background:
+    radial-gradient(ellipse at 10% 85%, #342c65, transparent 52%),
+    radial-gradient(ellipse at 92% 18%, #133058, transparent 47%);
+}
+[data-effect="space"] .paper h1 {
+  animation: pulse 6s ease-in-out infinite alternate;
+}
+[data-effect="neon"] .atmosphere {
+  background-image:
+    linear-gradient(#36f4fb16 1px, transparent 1px),
+    linear-gradient(90deg, #36f4fb16 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+[data-effect="neon"] .document {
+  animation: neon 4s ease-in-out alternate infinite;
+}
+[data-effect="neon"] .fence {
+  box-shadow:
+    0 0 16px #48f5ef22,
+    inset 0 0 0 1px #48f5ef52;
+}
+[data-effect="neon"][data-power="full"] .paper :is(h1, h2, h3):hover {
+  animation: glitch 0.26s steps(2) 2;
+}
+[data-effect="crt"] .atmosphere {
+  background: repeating-linear-gradient(#58ee8625 0 1px, transparent 1px 4px);
+}
+[data-effect="crt"] .paper {
+  font-family: var(--mono);
+  text-shadow: 0 0 6px #92ff9059;
+}
+[data-effect="crt"] .paper h1::after {
+  content: "▮";
+  animation: terminal 1.5s steps(2) infinite;
+  color: var(--accent);
+}
+[data-effect="crt"] .document {
+  animation: turn-on 0.25s ease-out;
+}
+[data-power="light"] .atmosphere::before {
+  opacity: 0.55;
+  animation-duration: 34s;
+}
+@keyframes flow {
+  from {
+    transform: rotate(-21deg) translate3d(-6%, -9%, 0);
+  }
+  to {
+    transform: rotate(24deg) translate3d(6%, 12%, 0);
+  }
+}
+@keyframes neon {
+  from {
+    box-shadow:
+      inset 0 2px #48f5ef,
+      0 2px 16px #48f5ef55,
+      inset 0 -2px #e954fa;
+  }
+  to {
+    box-shadow:
+      inset 0 2px #e954fa,
+      0 -2px 16px #e954fa55,
+      inset 0 -2px #48f5ef;
+  }
+}
+@keyframes glitch {
+  0%,
+  100% {
+    text-shadow: none;
+  }
+  40% {
+    text-shadow:
+      2px 0 #ec38ab,
+      -2px 0 #28ffff;
+  }
+}
+@keyframes pulse {
+  to {
+    text-shadow: 0 0 16px #c0afffa0;
+  }
+}
+@keyframes terminal {
+  50% {
+    opacity: 0.12;
+  }
+}
+@keyframes turn-on {
+  from {
+    opacity: 0.4;
+    transform: scaleY(0.96);
+  }
+}

@@ -12,24 +12,29 @@
     Ellipsis,
     BookOpen,
     CodeXml,
-    Save,
-    ArrowUpRight,
-    AppWindow,
-    CopyPlus,
-    FilePlus2,
+    Columns2,
+    ListTree,
+    Palette,
+    Sparkles,
   } from "lucide-svelte";
-  import {
-    mac,
-    win,
-    mod,
-    subscribe,
-    confirmClose,
-    type Command,
-    type Mail,
-  } from "../bridge/native";
+  import { mac, win, mod, subscribe, confirmClose, type Mail } from "../bridge/native";
   import { Tab } from "../documents/tab.svelte";
-  import Reader from "../reader/Reader.svelte";
-  import TextReader from "../reader/TextReader.svelte";
+  import { listen } from "@tauri-apps/api/event";
+  import { message } from "@tauri-apps/plugin-dialog";
+  import Document from "./Document.svelte";
+  import Panel from "./Panel.svelte";
+  import FindBar from "./FindBar.svelte";
+  import { applyExternal, inspectDisk } from "../documents/external";
+  import { locate, measure, sourceLine } from "../sync/scroll";
+  import { commandList, human, resolveKey } from "../commands/registry";
+  import {
+    applyColors,
+    chooseTheme,
+    themeById,
+    currentTheme,
+    defaults,
+    type Preferences,
+  } from "../themes/catalog";
   import mark from "../../src-tauri/mark.svg";
 
   let tabs = $state<Tab[]>([]);
@@ -39,16 +44,108 @@
   let menu = $state<{ x: number; y: number; tab?: Tab }>();
   let closing = $state(false);
   let timeout: ReturnType<typeof setTimeout>;
-  const shift = mac ? "⇧" : "Shift+";
-  const items = [
-    ["draft", "新建文档", "N", FilePlus2],
-    ["window", "新建窗口", shift + "N", AppWindow],
-    ["openFile", "打开文件…", "O", FolderOpen],
-    ["save", "保存", "S", Save],
-    ["saveAs", "另存为…", shift + "S", CopyPlus],
-    ["detach", "移至独立新窗口", shift + "D", ArrowUpRight],
-    ["close", "关闭标签", "W", X],
-  ] as const;
+  const entries = commandList(mac);
+  const items = entries.filter((e) =>
+    [
+      "draft",
+      "window",
+      "openFile",
+      "save",
+      "saveAs",
+      "reopen",
+      "detach",
+      "close",
+      "outline",
+      "format",
+      "palette",
+      "gallery",
+      "shortcuts",
+      "settings",
+    ].includes(e.id),
+  );
+  const appearance = matchMedia("(prefers-color-scheme: dark)");
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+  let systemDark = $state(appearance.matches),
+    reduce = $state(reduced.matches);
+  let focused = $state(document.hasFocus() && !document.hidden);
+  let prefs = $state<Preferences>({ ...defaults });
+  let panel = $state(""),
+    preview = $state<string>();
+  let previewPower = $state<Preferences["intensity"]>();
+  const theme = $derived(currentTheme(prefs, systemDark));
+  const shown = $derived(preview ? themeById(preview) : theme);
+  let find = $state<"find" | "replace" | null>(null);
+  let query = $state("");
+  let bar = $state<FindBar>();
+  function available(action: string) {
+    if (action === "split") return !!active?.canSplit;
+    if (action === "outline") return active?.format.kind === "markdown";
+    if (action === "format") return active?.format.kind === "json";
+    if (action.startsWith("tab-")) return !!tabs[Number(action.slice(4))];
+    if (["next", "previous"].includes(action)) return tabs.length > 1;
+    return (
+      !!active ||
+      !["close", "detach", "save", "saveAs", "toggle", "find", "replace"].includes(action)
+    );
+  }
+  async function patch(change: Partial<Preferences>) {
+    try {
+      const next = await invoke<Preferences>("update_preferences", { patch: change });
+      prefs = { ...defaults, ...next };
+      return true;
+    } catch (e) {
+      report(e);
+      return false;
+    }
+  }
+  $effect(() => applyColors(shown, prefs.font));
+  $effect(() => {
+    const name = shown.effect,
+      power = previewPower ?? prefs.intensity;
+    if (!name || power === "off" || reduce || !focused) return;
+    let cancelled = false,
+      dispose: (() => void) | undefined;
+    const timer = setTimeout(
+      () =>
+        import("../themes/effects")
+          .then(({ mountEffect }) => {
+            if (!cancelled) dispose = mountEffect(name, power === "light");
+          })
+          .catch(report),
+      preview ? 130 : 0,
+    );
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      dispose?.();
+    };
+  });
+  function dismiss() {
+    preview = undefined;
+    previewPower = undefined;
+    panel = "";
+    tick().then(() => {
+      if (!panel && !find) focusContent();
+    });
+  }
+  function focusContent() {
+    if (active?.view) active.view.focus();
+    else document.querySelector<HTMLElement>(".reader")?.focus({ preventScroll: true });
+  }
+  function check(tab: Tab) {
+    if (tabs.includes(tab))
+      inspectDisk(tab).catch((e) => {
+        if (tabs.includes(tab)) report(e);
+      });
+  }
+  function visibility() {
+    focused = document.hasFocus() && !document.hidden;
+    if (focused) for (const t of tabs) check(t);
+  }
+  function system() {
+    systemDark = appearance.matches;
+    reduce = reduced.matches;
+  }
   function report(e: unknown) {
     notice = String(e);
     clearTimeout(timeout);
@@ -56,6 +153,7 @@
   }
 
   function select(id: number) {
+    if (current !== id) find = null;
     current = id;
     menu = undefined;
     tick().then(() =>
@@ -70,20 +168,43 @@
     const index = tabs.indexOf(tab);
     if (index < 0) return;
     tabs.splice(index, 1);
+    find = null;
     if (current === tab.id) current = tabs[Math.min(index, tabs.length - 1)]?.id;
   }
   async function save(tab: Tab, saveAs = false) {
     if (tab.saving || tab.moving) return false;
+    let overwrite: string | undefined;
+    if (!saveAs && tab.conflict?.missing) {
+      report("文件已被移除，请另存为。");
+      return false;
+    }
+    if (!saveAs && tab.conflict?.version) {
+      const version = tab.conflict.version;
+      const choice = await message("磁盘上还有其他修改。用本地内容覆盖这一版本？", {
+        title: tab.name,
+        kind: "warning",
+        buttons: "OkCancel",
+      });
+      if (choice !== "Ok") return false;
+      overwrite = version;
+    }
+    ++tab.checking;
     tab.saving = true;
     try {
       const text = tab.text;
-      const result = await invoke<string | null>("save", { key: tab.id, text, saveAs });
+      const result = await invoke<string | null>("save", { key: tab.id, text, saveAs, overwrite });
       if (!result) return false;
       tab.path = result;
+      if (!tab.canSplit && tab.split) {
+        tab.split = false;
+        tab.editing = true;
+      }
+      tab.conflict = undefined;
       tab.saved = text;
       return !tab.dirty;
     } finally {
       tab.saving = false;
+      check(tab);
     }
   }
   async function canClose(tab: Tab) {
@@ -108,7 +229,7 @@
     tab.moving = true;
     try {
       const history = tab.editor ? (await import("../editor/editor")).serialize(tab) : undefined;
-      if (tab === active && tab.editing)
+      if (tab === active && (tab.editing || tab.split))
         tab.sourceTop = document.querySelector(".cm-scroller")?.scrollTop ?? tab.sourceTop;
       await invoke("detach", { key: tab.id, snapshot: tab.snapshot(history) });
     } catch (e) {
@@ -117,10 +238,94 @@
     }
   }
 
-  async function run(action: Command, tab = active) {
+  function setMode(tab: Tab, mode: "split" | "edit" | "read") {
+    if (tab.moving) return;
+    const reader = document.querySelector<HTMLElement>(".reader");
+    if (tab.format.kind === "markdown" || tab.format.kind === "csv") {
+      if (tab.view && mode !== "edit") tab.pendingLine = sourceLine(tab.view);
+      else if (reader && mode !== "read")
+        tab.pendingLine = locate(
+          measure(reader),
+          reader.scrollTop + Math.min(120, reader.clientHeight * 0.2),
+          "y",
+        );
+    }
+    find = null;
+    if (mode === "split") {
+      if (tab.canSplit) tab.split = !tab.split;
+    } else {
+      tab.split = false;
+      tab.editing = mode === "edit";
+    }
+    tick().then(() => focusContent());
+  }
+  async function formatJson(tab: Tab) {
+    const [{ prettyJson }, { replaceDocument }] = await Promise.all([
+      import("../reader/json"),
+      import("../editor/editor"),
+    ]);
+    if (active !== tab || tab.moving || tab.format.kind !== "json") return;
+    replaceDocument(tab, prettyJson(tab.text, tab.format.language === "jsonc"));
+    tab.editing = true;
+    await tick();
+    tab.view?.focus();
+  }
+  async function insert(tab: Tab, items: (File | number)[], position?: number) {
+    if (!tab.view || tab.format.kind !== "markdown" || tab.moving) return;
+    if (!tab.path && (!(await save(tab)) || tab.format.kind !== "markdown")) return;
+    for (const item of items) {
+      if (item instanceof File && item.size > 32 * 1024 * 1024)
+        throw Error("单张图片不能超过 32 MiB");
+      const viewAtStart = tab.view;
+      const snapshot = viewAtStart.state.doc;
+      const path =
+        typeof item === "number"
+          ? await invoke<string>("insert_image", { key: tab.id, dropId: item })
+          : await invoke<string>("paste_image", new Uint8Array(await item.arrayBuffer()), {
+              headers: { "x-document-id": String(tab.id) },
+            });
+      if (viewAtStart.state.doc !== snapshot) position = undefined;
+      const view = tab.view;
+      if (!view || active !== tab || tab.moving) {
+        report("图片已写入 " + path);
+        return;
+      }
+      const text = "![](" + path + ")";
+      const range = view.state.selection.main;
+      const start = Math.min(position ?? range.from, view.state.doc.length);
+      view.dispatch({
+        changes: { from: start, to: position == null ? range.to : start, insert: text },
+        selection: { anchor: start + text.length },
+        scrollIntoView: true,
+        userEvent: "input.paste",
+      });
+      position = start + text.length;
+    }
+  }
+  function paste(event: ClipboardEvent) {
+    if (!active?.view?.hasFocus || active.format.kind !== "markdown" || panel) return;
+    const files = Array.from(event.clipboardData?.files ?? []).filter((f) =>
+      f.type.startsWith("image/"),
+    );
+    if (files.length) {
+      event.preventDefault();
+      event.stopPropagation();
+      insert(active, files).catch(report);
+    }
+  }
+  async function run(action: string, tab = active) {
     menu = undefined;
     if (closing) return;
     try {
+      if (action.startsWith("theme-")) {
+        await patch(chooseTheme(themeById(action.slice(6))));
+        return;
+      }
+      if (action.startsWith("tab-")) {
+        const dest = tabs[Number(action.slice(4))];
+        if (dest) select(dest.id);
+        return;
+      }
       switch (action) {
         case "draft":
           add(new Tab(await invoke<number>("draft")));
@@ -132,7 +337,59 @@
           await invoke("open_files");
           break;
         case "toggle":
-          if (tab && !tab.moving) tab.editing = !tab.editing;
+          if (tab) setMode(tab, (tab.split ? tab.view?.hasFocus : tab.editing) ? "read" : "edit");
+          break;
+        case "split":
+          if (tab) setMode(tab, "split");
+          break;
+        case "reopen":
+          await invoke("reopen");
+          break;
+        case "next":
+        case "previous":
+          if (tab)
+            select(
+              tabs[(tabs.indexOf(tab) + (action === "next" ? 1 : -1) + tabs.length) % tabs.length]
+                .id,
+            );
+          break;
+        case "gallery":
+        case "palette":
+        case "shortcuts":
+        case "settings":
+          panel = action;
+          break;
+        case "larger":
+        case "smaller":
+        case "reset":
+          await patch({
+            font:
+              action === "reset"
+                ? 17
+                : Math.max(12, Math.min(36, prefs.font + (action === "larger" ? 1 : -1))),
+          });
+          break;
+        case "favorites":
+          await patch(chooseTheme(themeById(theme.effect ? prefs.favorite : prefs.spectacle)));
+          break;
+        case "effects":
+          if (!theme.effect) report("当前主题没有动效。点击星光图标切换收藏主题。");
+          else if (reduce) report("系统已启用减少动态效果。");
+          else await patch({ intensity: prefs.intensity === "off" ? prefs.motion : "off" });
+          break;
+        case "outline":
+          if (tab) tab.outline = !tab.outline;
+          break;
+        case "format":
+          if (tab) await formatJson(tab);
+          break;
+        case "replace":
+        case "find":
+          if (!tab) return;
+          if (action === "replace" && !tab.view) tab.editing = true;
+          find = action;
+          await tick();
+          bar?.focus();
           break;
         case "save":
         case "saveAs":
@@ -160,6 +417,23 @@
 
   async function receive(msg: Mail) {
     switch (msg.type) {
+      case "drop": {
+        const tab = active;
+        const view = tab?.view;
+        const x = msg.x / devicePixelRatio,
+          y = msg.y / devicePixelRatio;
+        if (
+          !tab ||
+          !view ||
+          tab.format.kind !== "markdown" ||
+          !view.dom.contains(document.elementFromPoint(x, y))
+        ) {
+          report("请把图片拖到 Markdown 源码区。");
+          break;
+        }
+        await insert(tab, msg.ids, view.posAtCoords({ x, y }) ?? view.state.selection.main.from);
+        break;
+      }
       case "open":
         add(new Tab(msg.id, msg.file));
         break;
@@ -176,6 +450,7 @@
         await tick();
         await invoke("accept");
         tab.moving = false;
+        check(tab);
         break;
       }
       case "cancelMove":
@@ -194,64 +469,51 @@
     }
   }
   function keyboard(event: KeyboardEvent) {
-    if (event.isComposing || event.defaultPrevented) return;
+    if (panel || event.isComposing || event.defaultPrevented) return;
     if (event.key === "Escape") {
       menu = undefined;
       notice = "";
+      find = null;
+      focusContent();
       return;
     }
-    if (event.ctrlKey && event.key === "Tab" && active) {
+    const cmd = resolveKey(entries, event, mac);
+    if (cmd && available(cmd)) {
       event.preventDefault();
-      select(
-        tabs[(tabs.indexOf(active) + (event.shiftKey ? -1 : 1) + tabs.length) % tabs.length].id,
-      );
+      event.stopPropagation();
+      if (!event.repeat || cmd === "larger" || cmd === "smaller") run(cmd);
       return;
     }
-    if (!(mac ? event.metaKey : event.ctrlKey) || event.altKey) return;
-    if (/^Digit[1-9]$/.test(event.code)) {
-      const tab = tabs[Number(event.code.at(-1)) - 1];
-      if (tab) {
-        event.preventDefault();
-        select(tab.id);
-      }
+    if (
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      !active ||
+      active.view?.hasFocus ||
+      (event.target as Element)?.closest("button,input,textarea,summary")
+    )
       return;
-    }
-    const shortcuts: Record<string, Command> = event.shiftKey
-      ? { KeyS: "saveAs", KeyN: "window", KeyD: "detach" }
-      : { KeyE: "toggle", KeyS: "save", KeyW: "close", KeyN: "draft", KeyO: "openFile" };
-    const cmd = shortcuts[event.code];
-    if (cmd) {
+    const reader = document.querySelector<HTMLElement>(".reader");
+    if (!reader) return;
+    const step =
+      event.code === "Space"
+        ? reader.clientHeight * 0.85 * (event.shiftKey ? -1 : 1)
+        : prefs.jk && event.code === "KeyJ"
+          ? 64
+          : prefs.jk && event.code === "KeyK"
+            ? -64
+            : 0;
+    if (step) {
       event.preventDefault();
-      if (!event.repeat) run(cmd);
+      reader.scrollBy({ top: step, behavior: reduce ? "auto" : "smooth" });
     }
   }
   function context(event: MouseEvent, tab?: Tab) {
     event.preventDefault();
     menu = {
       x: Math.min(innerWidth - 258, event.clientX),
-      y: Math.min(innerHeight - 282, event.clientY),
+      y: Math.max(6, Math.min(innerHeight - 520, event.clientY)),
       tab,
-    };
-  }
-  function editor(node: HTMLElement, tab: Tab) {
-    let instance: ReturnType<typeof import("../editor/editor").mountEditor> | undefined;
-    let destroyed = false;
-    $effect(() => {
-      const language = tab.format.language;
-      instance?.setLanguage(language).catch(report);
-    });
-    import("../editor/editor")
-      .then(({ mountEditor }) => {
-        if (destroyed) return;
-        instance = mountEditor(node, tab);
-        return instance.setLanguage(tab.format.language);
-      })
-      .catch(report);
-    return {
-      destroy() {
-        destroyed = true;
-        instance?.destroy();
-      },
     };
   }
   $effect(() => {
@@ -261,16 +523,43 @@
       .catch(report);
   });
   onMount(() => {
-    const stop = subscribe(receive, report);
+    const subs = [
+      subscribe(receive, report),
+      listen<number>("disk-change", (e) => {
+        const tab = tabs.find((t) => t.id === e.payload);
+        if (tab) check(tab);
+      }),
+      listen<Preferences>("preferences", (e) => (prefs = { ...defaults, ...e.payload })),
+    ];
+    invoke<Preferences>("preferences")
+      .then((next) => {
+        prefs = { ...defaults, ...next };
+        if (prefs.shortcut && !prefs.registered)
+          report("全局唤出键注册失败，可能已被占用。请在设置中重新录制。");
+      })
+      .catch(report);
+    appearance.addEventListener("change", system);
+    reduced.addEventListener("change", system);
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("focus", visibility);
+    window.addEventListener("blur", visibility);
+    window.addEventListener("keydown", keyboard, true);
+    window.addEventListener("paste", paste, true);
     return () => {
+      for (const sub of subs) sub.then((fn) => fn());
       clearTimeout(timeout);
-      stop.then((fn) => fn());
+      appearance.removeEventListener("change", system);
+      reduced.removeEventListener("change", system);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("focus", visibility);
+      window.removeEventListener("blur", visibility);
+      window.removeEventListener("keydown", keyboard, true);
+      window.removeEventListener("paste", paste, true);
     };
   });
 </script>
 
 <svelte:window
-  onkeydown={keyboard}
   onpointerdown={(e) => {
     if (!(e.target as Element).closest(".menu,.more")) menu = undefined;
   }}
@@ -308,25 +597,45 @@
   >
   <div class="space" data-tauri-drag-region></div>
   {#if active}
+    {#if active.format.kind === "markdown"}
+      <button
+        class="icon compact"
+        title="大纲"
+        aria-label="大纲"
+        aria-pressed={active.outline}
+        onclick={() => run("outline")}><ListTree size={17} /></button
+      >
+    {/if}
     <div class="modes">
       <button
-        class:chosen={!active.editing}
+        class:chosen={!active.editing && !active.split}
         title={"阅读 " + mod + "E"}
         aria-label="阅读"
-        onclick={() => {
-          if (active && !active.moving) active.editing = false;
-        }}><BookOpen size={16} /></button
+        onclick={() => active && setMode(active, "read")}><BookOpen size={16} /></button
       >
       <button
-        class:chosen={active.editing}
+        class:chosen={active.editing && !active.split}
         title={"源码 " + mod + "E"}
         aria-label="源码"
-        onclick={() => {
-          if (active && !active.moving) active.editing = true;
-        }}><CodeXml size={17} /></button
+        onclick={() => active && setMode(active, "edit")}><CodeXml size={17} /></button
       >
+      {#if active.canSplit}<button
+          class:chosen={active.split}
+          title={"双栏分屏 " + mod + "\\"}
+          aria-label="双栏分屏"
+          onclick={() => run("split")}><Columns2 size={15} /></button
+        >{/if}
     </div>
   {/if}
+  <button
+    class="icon compact"
+    title="切换收藏主题"
+    aria-label="切换收藏主题"
+    onclick={() => run("favorites")}><Sparkles size={16} /></button
+  >
+  <button class="icon" title="主题画廊" aria-label="主题画廊" onclick={() => run("gallery")}
+    ><Palette size={17} /></button
+  >
   <button
     class="icon more"
     title="文件菜单"
@@ -346,13 +655,37 @@
 <main inert={closing || active?.moving}>
   {#if active}
     {#key active.id}
-      {#if active.editing}
-        <div class="source" use:editor={active}></div>
-      {:else if active.format.kind === "markdown"}
-        <Reader tab={active} {report} />
-      {:else}
-        <TextReader tab={active} />
+      {#if active.conflict && !active.conflict.quiet}
+        <div class="conflict" role="status">
+          <span
+            >{active.conflict.missing
+              ? "磁盘文件已移除，当前内容已保留。"
+              : "磁盘文件有新版本，本地修改尚未保存。"}</span
+          >
+          <button
+            onclick={() => {
+              if (active?.conflict) active.conflict = { ...active.conflict, quiet: true };
+            }}>保留本地</button
+          >
+          {#if !active.conflict.missing}<button
+              onclick={() => active && applyExternal(active).catch(report)}>重新加载</button
+            >{/if}
+          <button onclick={() => run("saveAs")}>另存为</button>
+        </div>
       {/if}
+      {#if find}<FindBar
+          bind:this={bar}
+          bind:query
+          tab={active}
+          replace={find === "replace"}
+          close={() => {
+            find = null;
+            focusContent();
+          }}
+        />{/if}
+      <div class="workspace">
+        <Document tab={active} {report} format={() => run("format")} />
+      </div>
     {/key}
   {:else}
     <div class="home">
@@ -370,15 +703,30 @@
 </main>
 {#if menu}
   <div class="menu" style:left={menu.x + "px"} style:top={menu.y + "px"}>
-    {#each items as [key, title, binding, Icon] (key)}
-      <button
-        disabled={!active && ["save", "saveAs", "detach", "close"].includes(key)}
-        onclick={() => run(key, menu?.tab ?? active)}
-      >
-        <Icon size={16} />{title}<kbd>{mod}{binding}</kbd>
+    {#each items as item (item.id)}
+      <button disabled={!available(item.id)} onclick={() => run(item.id, menu?.tab ?? active)}>
+        {item.title}<kbd>{human(item.keys, mac)}</kbd>
       </button>
     {/each}
   </div>
+{/if}
+{#if panel}
+  {#key panel}
+    <Panel
+      {entries}
+      {theme}
+      {panel}
+      {prefs}
+      {available}
+      {patch}
+      preview={(id, power) => {
+        preview = id;
+        previewPower = power;
+      }}
+      {run}
+      close={dismiss}
+    />
+  {/key}
 {/if}
 {#if notice}
   <button class="notice" aria-live="polite" onclick={() => (notice = "")}

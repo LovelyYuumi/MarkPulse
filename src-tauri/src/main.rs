@@ -1,6 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod assets;
+mod desktop;
 mod files;
+mod monitor;
 mod workspace;
 
 use files::Result;
@@ -101,6 +104,7 @@ fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
                 ),
             }
         }
+        monitor::refresh(&app);
         focus(&app, &active);
     });
 }
@@ -160,6 +164,7 @@ async fn save(
     key: u64,
     text: String,
     save_as: bool,
+    overwrite: Option<String>,
 ) -> Result<Option<PathBuf>> {
     let original = lock(&state.books).path(window.label(), key)?;
     let path = if let Some(old) = original.as_ref().filter(|_| !save_as) {
@@ -179,14 +184,38 @@ async fn save(
         };
         dest.into_path().map_err(|e| e.to_string())?
     };
-    lock(&state.books)
-        .save(window.label(), key, &path, &text)
-        .map(Some)
+    let saved = lock(&state.books).save(window.label(), key, &path, &text, overwrite.as_deref())?;
+    monitor::refresh(window.app_handle());
+    Ok(Some(saved))
 }
 
 #[tauri::command]
 fn close_tab(window: WebviewWindow, state: State<Workspace>, key: u64) -> Result<()> {
-    lock(&state.books).close(window.label(), key)
+    let mut books = lock(&state.books);
+    let file = books.path(window.label(), key)?;
+    books.close(window.label(), key)?;
+    drop(books);
+    if let Some(path) = file {
+        let mut closed = lock(&state.closed);
+        let stack = closed.entry(window.label().to_string()).or_default();
+        stack.push(path);
+        if stack.len() > 30 {
+            stack.remove(0);
+        }
+    }
+    monitor::refresh(window.app_handle());
+    Ok(())
+}
+
+#[tauri::command]
+fn reopen(window: WebviewWindow, state: State<Workspace>) -> Result<()> {
+    let path = lock(&state.closed)
+        .entry(window.label().to_string())
+        .or_default()
+        .pop()
+        .ok_or("没有可恢复的文件")?;
+    route(window.app_handle(), Some(window.label().into()), vec![path]);
+    Ok(())
 }
 
 fn rollback(app: &AppHandle, to: &str) {
@@ -344,6 +373,12 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     )?;
     app.on_menu_event(|app, event| {
         if let Some(name) = last(app) {
+            if event.id().as_ref().starts_with("mp-") || desktop::is_recording(app, &name) {
+                return;
+            }
+            if event.id().as_ref() == "quit" {
+                focus(app, &name);
+            }
             send(app, &name, json!({"type":event.id().as_ref()}));
         }
     });
@@ -356,6 +391,13 @@ fn main() {
             route(app, None, arguments(args.into_iter(), Path::new(&cwd)));
         }))
         .manage(Workspace::default())
+        .manage(desktop::Desktop::default())
+        .manage(monitor::Monitor::default())
+        .plugin(
+            tauri_plugin_global_shortcut::Builder::new()
+                .with_handler(|app, key, event| desktop::shortcut_event(app, key, event.state))
+                .build(),
+        )
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
@@ -368,11 +410,24 @@ fn main() {
             detach,
             accept,
             finish_window,
-            image_bytes
+            image_bytes,
+            assets::insert_image,
+            assets::paste_image,
+            monitor::disk_change,
+            monitor::reload_file,
+            reopen,
+            desktop::preferences,
+            desktop::update_preferences,
+            desktop::probe_key,
+            desktop::recording
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             menu(app)?;
+            monitor::start(app.handle());
+            if let Err(error) = desktop::setup(app.handle()) {
+                eprintln!("托盘初始化失败: {error}");
+            }
             let name = label();
             create(app.handle(), &name)?;
             let mut args = std::mem::take(&mut *lock(&app.state::<Workspace>().startup));
@@ -387,9 +442,17 @@ fn main() {
             let name = win.label();
             match event {
                 WindowEvent::Focused(true) => recent(app, name),
+                WindowEvent::Focused(false) => desktop::end_recording(app, name),
                 WindowEvent::CloseRequested { api, .. } => {
                     api.prevent_close();
-                    send(app, name, json!({"type":"closeWindow"}));
+                    let desktop = app.state::<desktop::Desktop>();
+                    use std::sync::atomic::Ordering;
+                    if desktop.tray.load(Ordering::Relaxed) && desktop.hide.load(Ordering::Relaxed)
+                    {
+                        let _ = win.hide();
+                    } else {
+                        send(app, name, json!({"type":"closeWindow"}));
+                    }
                 }
                 WindowEvent::Destroyed => {
                     let state = app.state::<Workspace>();
@@ -397,9 +460,35 @@ fn main() {
                     lock(&state.inbox).remove(name);
                     rollback(app, name);
                     lock(&state.books).remove_window(name);
+                    lock(&state.images).retain(|(owner, _), _| owner != name);
+                    lock(&state.closed).remove(name);
+                    desktop::end_recording(app, name);
+                    monitor::refresh(app);
                 }
-                WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
-                    route(app, Some(name.into()), paths.clone());
+                WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) => {
+                    let (images, files): (Vec<_>, Vec<_>) =
+                        paths.iter().cloned().partition(|p| assets::is_image(p));
+                    if !images.is_empty() {
+                        let state = app.state::<Workspace>();
+                        let mut pending = lock(&state.images);
+                        pending.retain(|(owner, _), _| owner != name);
+                        let ids: Vec<_> = images
+                            .into_iter()
+                            .map(|p| {
+                                let key = id();
+                                pending.insert((name.into(), key), p);
+                                key
+                            })
+                            .collect();
+                        send(
+                            app,
+                            name,
+                            json!({"type":"drop","ids":ids,"x":position.x,"y":position.y}),
+                        );
+                    }
+                    if !files.is_empty() {
+                        route(app, Some(name.into()), files);
+                    }
                 }
                 _ => (),
             }

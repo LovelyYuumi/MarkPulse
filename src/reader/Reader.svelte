@@ -4,8 +4,8 @@
   import { openUrl } from "@tauri-apps/plugin-opener";
   import type { Tab } from "../documents/tab.svelte";
   import { render } from "./render";
-  let { tab, report }: { tab: Tab; report: (e: unknown) => void } = $props();
-  const html = $derived(render(tab.text));
+  let { tab, report, text }: { tab: Tab; report: (e: unknown) => void; text: string } = $props();
+  const html = $derived(render(text));
   let article: HTMLElement;
 
   function activate(event: MouseEvent) {
@@ -38,17 +38,35 @@
   }
 
   onMount(() => {
+    article.addEventListener("click", activate);
+    if (!tab.split) article.focus({ preventScroll: true });
+    article.scrollTop = tab.readTop;
+    return () => article.removeEventListener("click", activate);
+  });
+  $effect(() => {
+    if (!html) return;
     const urls: string[] = [];
     let active = true;
-    article.addEventListener("click", activate);
-    article.focus({ preventScroll: true });
-    article.scrollTop = tab.readTop;
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const { target, isIntersecting } of entries) {
           if (!isIntersecting) continue;
           observer.unobserve(target);
-          if (target instanceof HTMLImageElement) {
+          if (
+            target instanceof HTMLElement &&
+            (target.classList.contains("formula") ||
+              target.dataset.language?.toLowerCase() === "mermaid")
+          ) {
+            import("./enrich")
+              .then(({ typeset, diagram }) => {
+                if (active)
+                  return target.classList.contains("formula") ? typeset(target) : diagram(target);
+              })
+              .catch(() => {
+                if (active) target.title = "无法渲染，已保留源码";
+              });
+          } else if (target instanceof HTMLImageElement) {
             Promise.resolve()
               .then(() =>
                 invoke<ArrayBuffer>("image_bytes", {
@@ -75,11 +93,11 @@
       { root: article, rootMargin: "400px" },
     );
     article
-      .querySelectorAll("img[data-path],code[data-language]")
+      .querySelectorAll("img[data-path],code[data-language],.formula")
       .forEach((node) => observer.observe(node));
     return () => {
       active = false;
-      article.removeEventListener("click", activate);
+
       observer.disconnect();
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
@@ -93,7 +111,7 @@
   onscroll={() => (tab.readTop = article.scrollTop)}
 >
   <div class="paper">
-    {#if tab.text}
+    {#if text}
       {@html html}
     {:else}
       <p class="empty">这份文档还是空的。切换到源码开始写作。</p>

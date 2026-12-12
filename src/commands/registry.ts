@@ -1,0 +1,102 @@
+import { themes } from "../themes/catalog";
+
+export function commandList(mac: boolean) {
+  const mod = mac ? "Meta" : "Control";
+  const list = [
+    ["draft", "新建文档", "Mod+N", "new"],
+    ["window", "新建窗口", "Mod+Shift+N", "new window"],
+    ["openFile", "打开文件…", "Mod+O", "open"],
+    ["save", "保存", "Mod+S", "save"],
+    ["saveAs", "另存为…", "Mod+Shift+S", "save as"],
+    ["close", "关闭标签", "Mod+W", "close tab"],
+    ["reopen", "恢复最近关闭的文件", "Mod+Shift+T", "reopen"],
+    ["detach", "移至独立新窗口", "Mod+Shift+D", "detach"],
+    ["next", "下一个标签", "Control+Tab", "next"],
+    ["previous", "上一个标签", "Control+Shift+Tab", "previous"],
+    ["toggle", "切换阅读与源码", "Mod+E", "edit read"],
+    ["split", "切换双栏分屏", "Mod+Backslash", "split"],
+    ["outline", "切换文档大纲", "Mod+Shift+O", "outline toc"],
+    ["gallery", "主题画廊", "Mod+Shift+L", "theme gallery"],
+    ["effects", "开启或关闭特效", "Mod+Alt+L", "effects"],
+    ["favorites", "切换收藏主题", "", "favorite"],
+    ["larger", "增大字号", "Mod+Equal", "zoom in"],
+    ["smaller", "减小字号", "Mod+Minus", "zoom out"],
+    ["reset", "重置字号", "Mod+0", "zoom reset"],
+    ["palette", "命令面板", "Mod+K", "command palette"],
+    ["shortcuts", "快捷键速查", "Mod+Slash", "shortcuts"],
+    ["find", "查找", "Mod+F", "find"],
+    ["replace", "查找替换", mac ? "Mod+Alt+F" : "Mod+H", "replace"],
+    ["settings", "设置", "Mod+Comma", "settings preferences"],
+    ["format", "格式化 JSON / JSONC", "", "format"],
+    ["quit", "退出 MarkPulse", mac ? "Mod+Q" : "", "quit"],
+    ...Array.from({ length: 9 }, (_, i) => [
+      "tab-" + i,
+      "切换到第 " + (i + 1) + " 个标签",
+      "Mod+" + (i + 1),
+      "tab",
+    ]),
+    ...themes.map((t) => ["theme-" + t.id, "主题 · " + t.title, "", t.name]),
+  ];
+  return list.map(([id, title, keys, alias]) => ({
+    id,
+    title,
+    keys: keys.replace("Mod", mod),
+    alias,
+  }));
+}
+export type Entry = ReturnType<typeof commandList>[number];
+const names: Record<string, string> = {
+  Backslash: "\\",
+  Slash: "/",
+  Minus: "−",
+  Equal: "=",
+  Comma: ",",
+  KeyM: "M",
+};
+export function human(binding: string, mac: boolean) {
+  const modifiers: Record<string, string> = mac
+    ? { Meta: "⌘", Control: "⌃", Alt: "⌥", Shift: "⇧" }
+    : { Control: "Ctrl", Meta: "Win" };
+  return binding
+    .split("+")
+    .map((k) => modifiers[k] ?? names[k] ?? k.replace(/^(Key|Digit)/, ""))
+    .join(mac ? "" : "+");
+}
+export function bindingFor(e: KeyboardEvent) {
+  return [
+    e.metaKey && "Meta",
+    e.ctrlKey && "Control",
+    e.altKey && "Alt",
+    e.shiftKey && "Shift",
+    e.code.replace(/^(Key|Digit)/, ""),
+  ]
+    .filter(Boolean)
+    .join("+");
+}
+export function resolveKey(entries: Entry[], e: KeyboardEvent, mac: boolean) {
+  if (e.isComposing || e.getModifierState?.("AltGraph")) return;
+  const key = bindingFor(e);
+  const mod = mac ? "Meta" : "Control";
+  if (key === mod + "+Shift+P") return "palette";
+  if (key === mod + "+Shift+Equal") return "larger";
+  return entries.find((item) => item.keys === key)?.id;
+}
+export function fuzzy(query: string, items: Entry[]) {
+  const term = query.toLowerCase().replace(/\s/g, "");
+  if (!term) return items;
+  return items
+    .flatMap((item) => {
+      const value = (item.title + " " + item.alias + " " + item.id).toLowerCase();
+      let offset = 0,
+        score = 0;
+      for (const char of term) {
+        const next = value.indexOf(char, offset);
+        if (next < 0) return [];
+        score += next - offset;
+        offset = next + 1;
+      }
+      return [{ item, score: score - (value.includes(term) ? 20 : 0) }];
+    })
+    .sort((a, b) => a.score - b.score)
+    .map((x) => x.item);
+}

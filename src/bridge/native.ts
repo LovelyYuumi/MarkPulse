@@ -7,20 +7,21 @@ import type { Snapshot, Tab } from "../documents/tab.svelte";
 export const mac = /Mac/.test(navigator.platform);
 export const win = getCurrentWindow();
 export const mod = mac ? "⌘" : "Ctrl+";
-export type Command =
-  | "draft"
-  | "window"
-  | "openFile"
-  | "save"
-  | "saveAs"
-  | "close"
-  | "closeWindow"
-  | "quit"
-  | "toggle"
-  | "detach";
 export type Mail =
-  | { type: Command }
+  | {
+      type:
+        | "draft"
+        | "openFile"
+        | "window"
+        | "save"
+        | "saveAs"
+        | "close"
+        | "closeWindow"
+        | "quit"
+        | "settings";
+    }
   | { type: "open"; id: number; file: Snapshot }
+  | { type: "drop"; ids: number[]; x: number; y: number }
   | { type: "focus" | "moved" | "cancelMove"; id: number }
   | { type: "error"; message: string }
   | { type: "receive"; id: number; snapshot: Snapshot };
