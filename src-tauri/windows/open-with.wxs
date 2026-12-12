@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <Component Id="MarkPulseTextOpenWith" Guid="478CCFB8-BF23-42AA-BD06-8F6E3F91B719">
+        <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text" Type="string" Value="MarkPulse Text" KeyPath="yes" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.txt\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.log\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.json\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.jsonc\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.yaml\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.yml\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.toml\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.csv\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.tsv\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.xml\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.ini\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

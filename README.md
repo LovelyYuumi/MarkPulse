@@ -1,24 +1,112 @@
-[简体中文](README.zh-CN.md) · English
+简体中文 · [English](README.en.md)
 
 <img src="src-tauri/icons/128x128.png" alt="" width="80" align="left">
 
 # MarkPulse
 
-A desktop Markdown reader and source editor for macOS and Windows. Open a file, read it, press **⌘E** or **Ctrl+E** to edit, then save it in place. Your files stay in their original folders.
+为 macOS 与 Windows 设计的 Markdown 阅读与源码编辑器。双击文件先读正文，按 **⌘E** 或 **Ctrl+E** 进入源码。文档留在原来的目录中，无需建库或导入。
 
-**Development preview** · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+**开发预览版** · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
-## What works today
+## 当前功能
 
-- Open `.md`, `.markdown`, `.mdown` and `.mkd` files from the desktop, a file picker, the command line or a window drop.
-- Read tables, footnotes, task lists, strikethrough, links, highlighted code with a copy button, and relative images within the document directory.
-- Switch tabs, move a draft into a separate window and reopen a file to focus its existing tab.
-- Save UTF-8 documents using a temporary file and an atomic replacement. MarkPulse checks for external changes before saving. If the disk version differs, use Save As and compare the files.
-- The current interface is in Simplified Chinese. Use a copy of important files while testing this preview.
+- 双击或拖入 Markdown 文件即可阅读，也可用文件选择器、命令行和系统「打开方式」打开其他 UTF-8 文本。
+- 阅读表格、脚注、任务列表、删除线、链接、可复制的高亮代码块与文档目录内的相对路径图片。
+- 在标签之间切换，或将草稿移到独立窗口。再次打开同一文件会聚焦已有标签。
+- 使用同目录临时文件和原子替换保存 UTF-8 文档。保存前检查磁盘版本，若外部已修改，请另存为后比较两份文件。
+- 当前界面为简体中文。预览阶段建议使用重要文档的副本试用。
 
-## Try it
+## 支持的文件
 
-Prebuilt installers have not been published. Build locally with Node.js 24, pnpm 12.23.0, stable Rust and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your platform.
+| 文件 | 当前阅读体验 |
+| --- | --- |
+| Markdown · `.md`、`.markdown`、`.mdown`、`.mkd` | 排版阅读，按 ⌘E / Ctrl+E 编辑源码 |
+| 纯文本、日志 · `.txt`、`.log` | 保留缩进、换行和原始标记，常见日志级别着色 |
+| 结构化文本 · JSON、JSONC、YAML、TOML、XML、INI、`.env` | 高亮原文，不执行文件内容 |
+| CSV、TSV | 查看和编辑分隔文本，保留引号和制表符 |
+| 代码与补丁 · JS、TS、Python、Rust、Go、Shell、SQL、CSS、HTML、Diff 等 | 只读源码，按需加载语言高亮 |
+| 无扩展名或其他后缀 | 在打开面板选「所有文件」，按 UTF-8 纯文本读写 |
+
+所有类型共用读写切换、保存保护、标签和窗口。超过 16 MiB 时先询问是否加载全文。较长的非 Markdown 文件会跳过高亮，直接显示原文。暂不支持 PDF、Office 文档、音视频、非 UTF-8 或包含 NUL 的文件。不会把代码文件注册为 IDE 的替代默认程序。CSV 表格视图与 JSON 折叠、格式化将在下一阶段加入。
+
+## 安装
+
+> **开发预览** · 一键命令需要脚本已合入 main 且对应版本已发布到 [GitHub Releases](https://github.com/LovelyYuumi/MarkPulse/releases)。若还没有安装包，请先[从源码运行](#本地运行)。下文用 `v0.1.0` 演示命名，请换成实际发布的版本。
+
+### 方式一 · 一键安装命令（推荐）
+
+请先退出正在运行的 MarkPulse。下列命令会直接执行仓库 main 分支上的脚本。建议先阅读 [macOS 脚本](scripts/install.sh) 或 [Windows 脚本](scripts/install.ps1)。脚本按同一版本的 `SHA256SUMS` 核对安装包，校验不匹配会停止。校验和不能替代发行者签名。
+
+**macOS** · 打开「终端」，运行以下命令安装最新稳定版。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | bash
+```
+
+脚本识别 Apple Silicon 或 Intel，下载并挂载 DMG，校验应用标识与版本，然后复制到 `/Applications`。没有写权限时使用 `~/Applications`。脚本会对暂存的 MarkPulse.app 执行 `xattr -cr -s`，清除包括隔离标记在内的扩展属性，不修改全局 Gatekeeper 设置。完成后在「应用程序」里启动 MarkPulse。
+
+需要指定版本时，把变量传给管道右侧的 Bash。
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | VERSION=v0.1.0 bash
+```
+
+**Windows x64** · 打开 PowerShell，运行以下命令并按安装向导操作。安装完成后从开始菜单打开 MarkPulse。
+
+```powershell
+irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
+```
+
+可选的版本与静默模式可以独立使用。下面的示例安装指定版本，向 NSIS 传入 [静默参数 /S](https://nsis.sourceforge.io/Docs/Chapter3.html)。去掉第一行使用最新版，去掉第二行显示安装向导。
+
+```powershell
+$env:VERSION = 'v0.1.0'
+$env:SILENT = '1'
+irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
+Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
+```
+
+### 方式二 · 从 GitHub Releases 手动下载安装包
+
+1. 打开 [Releases](https://github.com/LovelyYuumi/MarkPulse/releases)，展开目标版本的 **Assets**。选择下表中的一个安装包，同时下载同版本的 `SHA256SUMS`。不要下载 Source code 压缩包。
+2. 在下载目录中计算安装包的 SHA-256，与清单中同名文件的值逐字核对。来源不明或校验失败时请停止。
+3. 按对应平台的步骤安装。升级前先退出旧版。
+
+| 设备 | 安装包名称示例 |
+| --- | --- |
+| Mac · Apple 菜单 → 关于本机 → 芯片为 Apple M 系列 | `MarkPulse-v0.1.0-macos-aarch64.dmg` |
+| Mac · 处理器为 Intel | `MarkPulse-v0.1.0-macos-x64.dmg` |
+| Windows x64 · 安装向导 | `MarkPulse-v0.1.0-windows-x64-setup.exe` |
+| Windows x64 · MSI 安装包 | `MarkPulse-v0.1.0-windows-x64.msi` |
+
+**macOS** · 在终端执行 `shasum -a 256 MarkPulse-v0.1.0-macos-aarch64.dmg`，按实际文件名替换。双击 DMG，将 MarkPulse.app 拖入「应用程序」，推出磁盘映像后再启动。
+
+如果只因未签名或未公证而无法打开，优先按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中确认来源。仅在已验证文件、信任该版本并了解清除隔离标记的影响时，才可对这个应用执行以下命令。装在个人目录时把路径改为 `"$HOME/Applications/MarkPulse.app"`。若系统报告恶意软件或文件损坏，请停止安装。
+
+```bash
+xattr -cr /Applications/MarkPulse.app
+```
+
+**Windows** · 在 PowerShell 执行 `Get-FileHash .\MarkPulse-v0.1.0-windows-x64-setup.exe -Algorithm SHA256`，按实际文件名替换。双击 EXE 或 MSI，二选一即可。若出现 [SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) 提醒，点击「更多信息」核对文件与发布者。只有在确认为信誉不足提示、来源及校验均可信且设备策略允许时才选择「仍要运行」。若报告威胁或组织策略禁止运行，请停止，不要关闭系统防护。
+
+### 默认打开方式
+
+macOS 在 Finder 中选中一份 Markdown 文件，打开「显示简介 → 打开方式」，选择 MarkPulse 并点击「全部更改」。Windows 在「设置 → 应用 → 默认应用」中搜索 `.md` 并选择 MarkPulse。偶尔查看日志或配置时，用右键「打开方式」即可，无需更改默认程序。
+
+## 卸载与数据位置
+
+先保存文档并退出。macOS 将 `/Applications/MarkPulse.app` 或 `~/Applications/MarkPulse.app` 移到废纸篓。Windows 在「设置 → 应用 → 已安装的应用」找到 MarkPulse，选择「卸载」。便携预览版只需移除解压目录。
+
+原文档始终保留在你选择的目录。当前预览版不建立资料库，尚未写入独立偏好文件。下表列出应用预留的配置目录和可能由系统 WebView 创建的数据目录。它们可能不存在。若需彻底清理，请先核对并备份其中的内容，仅移除属于 MarkPulse 的目录，不要删除原文档或同级 `assets/`。
+
+| 系统 | 应用配置 | WebView 数据与缓存 |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/io.github.lovelyyuumi.markpulse/` | `~/Library/WebKit/io.github.lovelyyuumi.markpulse/`、`~/Library/Caches/io.github.lovelyyuumi.markpulse/` |
+| Windows | `%APPDATA%\io.github.lovelyyuumi.markpulse\` | `%LOCALAPPDATA%\io.github.lovelyyuumi.markpulse\` |
+
+## 本地运行
+
+请准备 Node.js 24、pnpm 12.23.0、稳定版 Rust 和对应平台的 [Tauri 环境](https://v2.tauri.app/start/prerequisites/)。
 
 ```sh
 git clone https://github.com/LovelyYuumi/MarkPulse.git
@@ -27,27 +115,27 @@ pnpm install --frozen-lockfile
 pnpm tauri dev
 ```
 
-Open [the sample document](tests/fixtures/first.md). Use `pnpm tauri build --bundles app` on macOS or `pnpm tauri build --bundles nsis,msi` on Windows. Look in `src-tauri/target/release/bundle/`. Local builds are unsigned development artifacts. To choose a default, use Finder’s Get Info → Open with → Change All, or Windows Settings → Apps → Default apps.
+打开[示例文档](tests/fixtures/first.md)试读。macOS 使用 `pnpm tauri build --bundles app`，Windows 使用 `pnpm tauri build --bundles nsis,msi`。产物位于 `src-tauri/target/release/bundle/`，本地构建没有正式发行签名。
 
-## Keyboard
+## 快捷键
 
-| Action | macOS | Windows |
+| 操作 | macOS | Windows |
 | --- | --- | --- |
-| New tab / window | ⌘N / ⇧⌘N | Ctrl+N / Ctrl+Shift+N |
-| Open | ⌘O | Ctrl+O |
-| Read / edit | ⌘E | Ctrl+E |
-| Save / Save As | ⌘S / ⇧⌘S | Ctrl+S / Ctrl+Shift+S |
-| Move tab to window | ⇧⌘D | Ctrl+Shift+D |
-| Close tab | ⌘W | Ctrl+W |
-| Select a tab | ⌘1…9 | Ctrl+1…9 |
-| Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
+| 新建标签 / 窗口 | ⌘N / ⇧⌘N | Ctrl+N / Ctrl+Shift+N |
+| 打开 | ⌘O | Ctrl+O |
+| 阅读 / 源码 | ⌘E | Ctrl+E |
+| 保存 / 另存为 | ⌘S / ⇧⌘S | Ctrl+S / Ctrl+Shift+S |
+| 将标签拆到新窗口 | ⇧⌘D | Ctrl+Shift+D |
+| 关闭标签 | ⌘W | Ctrl+W |
+| 选择标签 | ⌘1…9 | Ctrl+1…9 |
+| 下一页签 / 上一页签 | Ctrl+Tab / Ctrl+Shift+Tab | Ctrl+Tab / Ctrl+Shift+Tab |
 
-## Theme roadmap
+## 主题计划
 
-**Paper White** is the current reading surface. Planned everyday themes include Warm Sepia, Graphite, Midnight OLED and Nordic Mist. Cyber Neon, Aurora Glass, Deep Space, Retro CRT and Sakura Drift will add optional motion.
+当前内置 **Paper White 纸白**。后续的简约主题包括暖纸、静谧深灰、午夜纯黑、北欧冷雾。特效主题计划推出赛博霓虹、极光流体、深空星轨、复古终端和落樱光斑。
 
-<!-- Theme gallery screenshots and reduced-motion previews belong here once available. -->
+<!-- 主题画廊截图与动态演示将在主题实装后加入。 -->
 
-Split view, synchronized scrolling, the command palette, global shortcut, file watching, math, diagrams, image insertion and export are planned. See [design notes in Chinese](docs/architecture.zh-CN.md) and [contributing](CONTRIBUTING.md).
+分屏同步滚动、命令面板、全局快捷键、文件监听、数学公式、图表、图片插入和导出仍在规划中。详见[架构设计](docs/architecture.zh-CN.md)和[贡献指南](CONTRIBUTING.md)。
 
-[MIT license](LICENSE) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/LovelyYuumi/MarkPulse/issues/new/choose)
+[MIT 许可证](LICENSE) · [变更日志](CHANGELOG.md) · [反馈问题](https://github.com/LovelyYuumi/MarkPulse/issues/new/choose)

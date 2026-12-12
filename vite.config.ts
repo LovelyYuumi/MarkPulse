@@ -9,7 +9,8 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes("/@codemirror/lang-markdown/")) return "markdown-language";
+          if (id.includes("/@codemirror/view/") || id.includes("/@codemirror/state/"))
+            return "editor-core";
         },
       },
     },

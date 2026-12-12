@@ -1,5 +1,7 @@
 import type { EditorState } from "@codemirror/state";
 
+import { documentFormat } from "./format";
+
 export interface Snapshot {
   path: string | null;
   text: string;
@@ -12,6 +14,7 @@ export interface Snapshot {
 export class Tab {
   readonly id!: number;
   path = $state<string | null>(null);
+  format = $derived(documentFormat(this.path));
   text = $state("");
   saved = $state("");
   editing = $state(false);

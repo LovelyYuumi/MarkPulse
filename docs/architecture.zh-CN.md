@@ -4,7 +4,31 @@
 
 **双击一份 Markdown，第一眼就看到正文。** 文件所在目录就是相对路径的基准。用户不必建库、导入、登录或选择工作区。打开一份文件只读取这份文件及获准展示的资源，不扫描相邻笔记，不建立后台索引。
 
-[读写体验](#读写体验) · [技术与目录](#技术与目录) · [打开与窗口](#打开与窗口) · [文件安全](#文件安全) · [分屏定位](#分屏定位) · [主题与特效](#主题与特效) · [键盘与托盘](#键盘与托盘) · [性能与交付](#性能与交付)
+[文件支持范围](#文件支持范围) · [读写体验](#读写体验) · [技术与目录](#技术与目录) · [打开与窗口](#打开与窗口) · [文件安全](#文件安全) · [分屏定位](#分屏定位) · [主题与特效](#主题与特效) · [键盘与托盘](#键盘与托盘) · [性能与交付](#性能与交付)
+
+## 文件支持范围
+
+MarkPulse 以 Markdown 为核心，也允许用户直接查看和轻量编辑其他 UTF-8 纯文本。文件名决定阅读器和高亮语言，**文件内容决定是否可以安全读写**。不引入 Office、PDF、影音解码器、IDE 工程扫描、代码执行或语言服务器。导出 PDF 与打开 PDF 是两个独立能力。
+
+### 文档类型与视图
+
+Tab 根据当前路径派生文档类型和语言。扩展名不区分大小写，识别 `.env` 等隐藏文件。未命名草稿默认 Markdown，另存为成功后按新路径更新视图及语言，取消或失败时保留原类型。所有类型使用同一份文本、选区、撤销历史、文件归属、关闭确认、主题变量和快捷键。第三阶段统一接入字号、主题画廊及查找替换，替换始终作用于原文。
+
+| 类型 | 示例 | 阶段二可用 | 阶段三扩展 |
+| --- | --- | --- | --- |
+| markdown | .md、.markdown、.mdown、.mkd | Markdown 排版、代码块、相对图片、源码编辑 | 按源码行同步的分屏、KaTeX、Mermaid、粘贴图片 |
+| csv | .csv、.tsv | 保留引号、分隔符与换行的原文读写 | 固定表头、横向滚动、单元格查找，Mod+E 编辑原文，Mod+\ 分屏。引号内换行需映射到原始多行记录 |
+| json | .json、.jsonc | 高亮原文，可直接修复不完整内容 | 可折叠结构、错误位置与一键格式化。保留 JSONC 注释，格式化可撤销，解析失败仍可编辑 |
+| code | .yaml、.yml、.toml、.xml、.ini、.env、.js、.ts、.py、.rs、.go、.sh、.sql、.css、.html、.diff 等 | 只读源码与按语言高亮，Mod+E 进入编辑 | 共享查找替换，默认不分屏 |
+| text | .txt、.log、无扩展名、未知扩展名 | 原样显示空白、缩进与换行，Mod+E 进入编辑 | 共享查找替换，可增强日志级别标识，默认不分屏 |
+
+非 Markdown 文件始终按文本呈现。HTML、XML、脚本、日志中的标签、链接、图片语法均不执行、不发起网络请求。阅读高亮和 CodeMirror 语言包按需加载，大段文本优先显示原文。编辑器通过语言 Compartment 独立重配，切换标签或另存为时丢弃迟到的语言加载结果。普通文本不依赖 Markdown 解析成功。冷启动低于 500 ms、单架构安装包小于 20 MB 的目标保持不变。
+
+### 打开、保存与系统关联
+
+- 文件选择器、窗口拖入、命令行、单实例转发和系统「打开方式」共用 Rust 文本校验。打开筛选提供「所有支持的文本文件」「Markdown」「纯文本」「所有文件」。筛选只帮助定位文件，用户可选无扩展名或未知后缀的文本。
+- 只读写普通文件。超过 16 MiB 先确认是否加载全文，非 Markdown 文本超过 262,144 个 UTF-16 代码单元时直接显示原文，跳过整篇语法着色。拒绝已知 PDF、Office、音视频等二进制格式，再校验 UTF-8 和 NUL 字节。另存为也校验已有目标，避免用文本覆盖二进制文件。保留 BOM、LF / CRLF 与文件末尾换行，沿用磁盘版本检查与同目录原子替换。首次保存建议 Untitled.md，但保留用户明确选择的文件名。
+- 系统关联比打开能力窄。以四种 Markdown 扩展为主，纯文本、日志和常见结构化格式只作为备选。代码、补丁、脚本、环境变量文件和未知后缀不主动注册。用户仍可从应用内或通过「打开方式」指定文件。
 
 ## 读写体验
 
@@ -28,7 +52,7 @@ macOS 采用覆盖式标题栏，保留原生交通灯与安全间距。Windows 
 | --- | --- | --- |
 | 桌面 | Tauri 2.x、Rust、WKWebView / WebView2 | Rust 管路径、打开队列、读写、监听、窗口、托盘、全局键。WebView 负责交互与排版 |
 | 前端 | Svelte 5、TypeScript 严格模式、Vite、pnpm | 单页桌面应用，无需路由框架和大型组件库。按窗口创建状态，组件通过命令访问文档 |
-| 编辑 | CodeMirror 6、Markdown 语言包、搜索与历史扩展 | 每个访问过编辑模式的标签保留 EditorState，每窗复用一个活动 EditorView。主题用 Compartment 重配，保留撤销历史与选区 |
+| 编辑 | CodeMirror 6、按需语言包、搜索与历史扩展 | 每个访问过编辑模式的标签保留 EditorState，每窗复用一个活动 EditorView。主题用 Compartment 重配，保留撤销历史与选区 |
 | 阅读 | markdown-it、脚注及任务列表扩展、链接识别、highlight.js core | 表格与删除线使用解析器规则。语言按白名单分包，未知语言显示纯文本。复制按钮取原始代码 |
 | 富内容 | KaTeX、Mermaid、受限的 YAML 识别 | 数学与图表按块独立加载。Frontmatter 在开头识别并保留原始行数，折叠仅影响视图，不重新序列化原文 |
 | 桌面集成 | tauri-plugin-single-instance、tauri-plugin-global-shortcut、原生 TrayIcon、原生文件对话框 | 插件注册和敏感命令放 Rust。窗口只拿本窗口需要的能力 |
@@ -66,9 +90,10 @@ MarkPulse/
 │   ├── Info.plist           macOS 补充声明
 │   └── tauri.conf.json      单一应用标识、文件关联与打包配置
 ├── tests/fixtures/          中英混排、换行、冲突、图表及万行样本
+├── scripts/                 install.sh 与 install.ps1，使用同一发布命名约定
 ├── docs/                    架构、主题协议与实测记录
 ├── .github/                 ISSUE_TEMPLATE、ci.yml 和 release.yml 所在的 workflows
-└── README.md、README.zh-CN.md、LICENSE、CONTRIBUTING.md、CHANGELOG.md
+└── README.md、README.en.md、LICENSE、CONTRIBUTING.md、CHANGELOG.md
 ```
 
 ### 渲染与信任边界
@@ -77,7 +102,7 @@ MarkPulse/
 - **持续输入**。小文档在停键约 80 ms 后重解析，比较块标识与内容摘要，只更新变化的 DOM。大文档交给 Worker，传递修订号及变更片段，丢弃过期结果。引用定义、脚注、围栏等会改变后文语义，无法证明局部解析安全时走后台全文解析。稳定块标识独立于行号，文首插入一行无需重建后续所有节点。
 - **主动内容**。本地 Markdown 也按不可信输入处理。禁用任意原生 HTML，限制链接协议，清洗扩展输出。KaTeX 关闭信任，Mermaid 用严格配置、禁用文档覆写安全选项、限制规模，在无桌面权限的隔离环境渲染，过滤 SVG，并在失败时显示源码。远程图片建议默认按文档授权，避免打开文件就产生跟踪请求。[Mermaid 安全配置](https://mermaid.js.org/config/schema-docs/config.html) · [Tauri 权限范围](https://v2.tauri.app/security/capabilities/)
 - **资源**。Rust 按文档真实路径解析相对图片，校验符号链接、实际类型和大小，用受限资源标识交给预览。默认授权文档目录内的图片，合法的上级共享目录可由用户单独放行。不给渲染内容任意路径读写、执行命令或发起导航的能力。
-- **粘贴与拖放**。系统文件拖入统一交给原生拖放事件，按落点区分打开 Markdown 和向编辑器插图。剪贴板走编辑器粘贴事件。图片在同级 assets/ 下用防重名文件名独占创建，写成功后以一次可撤销操作插入相对链接。新草稿先询问保存位置，取消则不落盘。撤销编辑不自动删除可能已被引用的图片。
+- **粘贴与拖放**。系统文件拖入统一交给原生拖放事件，按落点区分打开 UTF-8 文本和向 Markdown 编辑器插图。剪贴板走编辑器粘贴事件。图片在同级 assets/ 下用防重名文件名独占创建，写成功后以一次可撤销操作插入相对链接。新草稿先询问保存位置，取消则不落盘。撤销编辑不自动删除可能已被引用的图片。
 
 ## 打开与窗口
 
@@ -92,7 +117,7 @@ MarkPulse/
 
 Tauri 明确要求单实例插件首先注册。macOS 的文件事件独立接入，避免只靠命令行漏掉 Finder 后续打开。[单实例插件](https://v2.tauri.app/plugin/single-instance/) · [Tauri RunEvent 平台定义](https://docs.rs/tauri/latest/src/tauri/app.rs.html)
 
-四个扩展名 `.md`、`.markdown`、`.mdown`、`.mkd` 统一在 bundle.fileAssociations 声明，角色为 Editor。macOS 检查成包 Info.plist 的 CFBundleDocumentTypes、LSItemContentTypes 和文档图标，按需补 UTImportedTypeDeclarations，复用既有 Markdown UTI，避免把通用纯文本都关联进来。Windows 检查 NSIS 与 WiX 生成的 ProgID、打开命令、图标和卸载清理。若默认模板缺项，通过安装器扩展补齐。[Tauri 配置](https://v2.tauri.app/reference/config/#fileassociation) · [Apple 类型声明](https://developer.apple.com/documentation/SwiftUI/DocumentGroup)
+bundle.fileAssociations 以 Markdown 为首项，保留 Editor 角色，其他纯文本和结构化文本按 Alternate 等级列出。macOS 检查成包 Info.plist 的 CFBundleDocumentTypes、文档图标和具体 UTI，避免以宽泛文本类型匹配所有源代码。Windows 平台配置仅让内置打包器处理 Markdown，次级类型由 NSIS 钩子和 WiX 片段写入 OpenWithProgids，不改写扩展名默认值。检查 NSIS 与 WiX 生成的 ProgID、打开命令、图标和卸载清理。若默认模板缺项，通过安装器扩展补齐。[Tauri 配置](https://v2.tauri.app/reference/config/#fileassociation) · [Apple 类型声明](https://developer.apple.com/documentation/SwiftUI/DocumentGroup)
 
 **注册支持的类型与用户选择默认应用分两步完成。** macOS 提供 Finder「显示简介 → 打开方式 → 全部更改」指引。Windows 提供转到系统「默认应用」的入口，保留现有用户选择。验证要覆盖安装、用户选定、双击、升级及卸载。[Apple 操作说明](https://support.apple.com/en-mt/guide/mac-help/mh35597/27/mac/27) · [Windows 默认应用机制](https://learn.microsoft.com/windows/apps/develop/windows-integration/default-apps-platform)
 
@@ -268,13 +293,22 @@ Windows 常规包采用系统 WebView2，缺少运行时时由安装器按需下
 - **独立 HTML** 内嵌样式、已获准资源及可分发字体，图表转为清洗后的静态 SVG。禁止对本机路径、开发服务器和运行时脚本的依赖，断网重新打开验收。
 - **PDF** 使用独立、无桌面权限的本地打印视图。macOS 通过 WKWebView 的分页打印操作，Windows 通过 WebView2 PrintToPdf。验证多页、页边距、孤立标题、表格跨页、长代码、公式、中文可选择及图表缩放。接口不可用时提供系统打印入口并明确提示。[Apple WebKit 打印](https://developer.apple.com/documentation/webkit/wkwebview/printoperation%28with%3A%29) · [Microsoft WebView2 PDF](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2_7)
 
+### 安装与发布约定
+
+根目录 README.md 为简体中文主版，README.en.md 为英文版，两者顶部互链。先写推荐的一键命令，再写 GitHub Releases 手动下载、系统安全提示、默认应用选择、卸载及数据位置。首次稳定版发布前明确说明安装命令的生效条件，保留本地构建说明。
+
+- `scripts/install.sh` 检测 Apple Silicon（包括 Rosetta）和 Intel，选择 aarch64 或 x64 的 DMG。只读挂载并暂存 MarkPulse.app，校验应用标识与版本后在应用副本上执行 `xattr -cr`，不修改系统安全策略。优先 /Applications，无写权限时回退 ~/Applications。安装失败清理挂载和临时目录，更新不得覆盖无关应用。
+- `scripts/install.ps1` 使用 GitHub Releases 中的 Windows x64 NSIS 安装器。环境变量 SILENT=1 启用静默安装，检查退出码。不禁用 SmartScreen。手动安装另提供 MSI。
+- 两端默认使用最新稳定 Release，也允许 VERSION=v0.1.0 这类固定标签。release.yml 校验版本后将产物规范为 MarkPulse-vX.Y.Z-macos-aarch64.dmg、MarkPulse-vX.Y.Z-macos-x64.dmg、MarkPulse-vX.Y.Z-windows-x64-setup.exe 和 MarkPulse-vX.Y.Z-windows-x64.msi，附 SHA256SUMS。安装脚本在挂载或执行前逐项核对 SHA-256。校验和只能发现内容不一致，无法代替发布者签名。
+- 文档保留在原位置。当前预览版没有独立文档库和用户偏好文件。后续设置使用 Tauri 的应用配置目录，标识为 io.github.lovelyyuumi.markpulse。卸载时分开说明程序、偏好和 WebView 数据，禁止删除用户的文档或同级 assets 目录。
+
 ### 四个阶段的完成条件
 
 | 阶段 | 交付与验收 |
 | --- | --- |
 | 一 · 设计评审 | 本文、关键取舍、拟议默认值与验收方式。后续开发按阶段推进 |
-| 二 · 核心 MVP | git init、.gitignore、MIT、双语 README 骨架、贡献指南、变更日志、Issue 模板、Tauri 与前端锁文件。实现双端文件入口、阅读、源码、标签与拆窗、保存与关闭保护。先用打包应用验证双击和重复打开，再继续扩展。提交双端开发与验证说明 |
-| 三 · 交互与主题 | 分屏定位、快捷键全表、托盘与录制、命令与速查、大纲、查找替换、图片、数学与图表、监听、十套主题及画廊。用同一批样本验收键鼠、焦点、冲突和动态资源释放 |
-| 四 · 精修与发布 | 实测启动、包体、万行文档、配色和动效，交付 HTML / PDF。完善双语安装开发指南、主题截图与 GIF、签名配置说明及两条 GitHub Actions 工作流 |
+| 二 · 核心 MVP | git init、.gitignore、MIT、双语 README 骨架、贡献指南、变更日志、Issue 模板、Tauri 与前端锁文件。实现双端 UTF-8 文件入口、类型派生、Markdown 与通用文本阅读、按需语言高亮、源码、标签与拆窗、保存与关闭保护。先用打包应用验证双击和重复打开，再继续扩展。提交双端开发与验证说明 |
+| 三 · 交互与主题 | Markdown 与 CSV / TSV 分屏定位、表格阅读器、JSON / JSONC 结构折叠和格式化、快捷键全表、托盘与录制、命令与速查、大纲、查找替换、图片、数学与图表、监听、十套主题及画廊。用同一批样本验收键鼠、焦点、冲突和动态资源释放 |
+| 四 · 精修与发布 | 实测启动、包体、万行文档、配色和动效，交付 HTML / PDF。完善中文主版与英文版安装开发指南、主题截图与 GIF、签名配置说明及两条 GitHub Actions 工作流。用真实 Release 验收两端脚本、固定版本、静默安装、手动安装和卸载 |
 
 ci.yml 在 Push / PR 检查前端格式、类型、测试与构建，以及双端 Rust 检查和测试。release.yml 由 v* 标签触发，校验版本一致后分别构建 Apple Silicon 和 Intel DMG、Windows x64 NSIS EXE 及 WiX MSI。所有平台成功后统一生成校验和、创建一次 GitHub Release 并上传产物。签名、公证凭据只通过受保护的发布环境提供，缺失时明确标记状态。系统关联、托盘、真实输入法和全局键需在交互式双端环境补验，CI 编译结果单独记录。

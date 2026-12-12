@@ -1,4 +1,4 @@
-import { EditorState } from "@codemirror/state";
+import { Compartment, EditorState } from "@codemirror/state";
 import {
   EditorView,
   keymap,
@@ -13,13 +13,18 @@ import {
   defaultKeymap,
   indentWithTab,
 } from "@codemirror/commands";
-import { markdown } from "@codemirror/lang-markdown";
+import { loadLanguage } from "./languages";
+import type { Language } from "../documents/format";
+
 import { HighlightStyle, syntaxHighlighting, bracketMatching } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import type { Tab } from "../documents/tab.svelte";
 
+const languageSlot = new Compartment();
 const fields = { history: historyField };
 const colors = HighlightStyle.define([
+  { tag: [tags.keyword, tags.typeName, tags.tagName], color: "var(--accent)" },
+  { tag: [tags.propertyName, tags.attributeName], color: "var(--code)" },
   { tag: tags.heading, color: "var(--accent)", fontWeight: "700" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strong, fontWeight: "bold" },
@@ -35,10 +40,10 @@ const extensions = [
   highlightActiveLine(),
   bracketMatching(),
   EditorView.lineWrapping,
-  markdown(),
+  languageSlot.of([]),
   syntaxHighlighting(colors),
   keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
-  EditorView.contentAttributes.of({ "aria-label": "Markdown 源码", spellcheck: "false" }),
+  EditorView.contentAttributes.of({ "aria-label": "文档源码", spellcheck: "false" }),
 ];
 export function serialize(tab: Tab) {
   return tab.editor?.toJSON(fields);
@@ -61,9 +66,18 @@ export function mountEditor(parent: HTMLElement, tab: Tab) {
   const view = new EditorView({ parent, state });
   view.scrollDOM.scrollTop = tab.sourceTop;
   view.focus();
-  return () => {
-    tab.sourceTop = view.scrollDOM.scrollTop;
-    tab.editor = view.state;
-    view.destroy();
+  let generation = 0;
+  return {
+    async setLanguage(language: Language) {
+      const request = ++generation;
+      const extension = await loadLanguage(language);
+      if (request === generation) view.dispatch({ effects: languageSlot.reconfigure(extension) });
+    },
+    destroy() {
+      generation++;
+      tab.sourceTop = view.scrollDOM.scrollTop;
+      tab.editor = view.state;
+      view.destroy();
+    },
   };
 }

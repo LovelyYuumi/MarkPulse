@@ -2,25 +2,91 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleDocumentTypes</key>
-  <array><dict>
-    <key>CFBundleTypeName</key><string>Markdown Document</string>
-    <key>CFBundleTypeRole</key><string>Editor</string>
-    <key>CFBundleTypeIconFile</key><string>icon.icns</string>
-    <key>LSHandlerRank</key><string>Alternate</string>
-    <key>LSItemContentTypes</key><array><string>net.daringfireball.markdown</string></array>
-    <key>CFBundleTypeExtensions</key><array><string>md</string><string>markdown</string><string>mdown</string><string>mkd</string></array>
-  </dict></array>
-  <key>UTImportedTypeDeclarations</key>
-  <array><dict>
-    <key>UTTypeIdentifier</key><string>net.daringfireball.markdown</string>
-    <key>UTTypeDescription</key><string>Markdown Document</string>
-    <key>UTTypeConformsTo</key><array><string>public.plain-text</string></array>
-    <key>UTTypeTagSpecification</key><dict>
-      <key>public.filename-extension</key>
-      <array><string>md</string><string>markdown</string><string>mdown</string><string>mkd</string></array>
-      <key>public.mime-type</key><string>text/markdown</string>
-    </dict>
-  </dict></array>
+	<key>CFBundleDocumentTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Markdown Document</string>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>icon.icns</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>net.daringfireball.markdown</string>
+			</array>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>md</string>
+				<string>markdown</string>
+				<string>mdown</string>
+				<string>mkd</string>
+			</array>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>txt</string>
+				<string>log</string>
+			</array>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleTypeName</key>
+			<string>Plain Text</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>icon.icns</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+		</dict>
+		<dict>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>json</string>
+				<string>jsonc</string>
+				<string>yaml</string>
+				<string>yml</string>
+				<string>toml</string>
+				<string>csv</string>
+				<string>tsv</string>
+				<string>xml</string>
+				<string>ini</string>
+			</array>
+			<key>CFBundleTypeRole</key>
+			<string>Editor</string>
+			<key>CFBundleTypeName</key>
+			<string>Structured Text</string>
+			<key>CFBundleTypeIconFile</key>
+			<string>icon.icns</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+		</dict>
+	</array>
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>net.daringfireball.markdown</string>
+			<key>UTTypeDescription</key>
+			<string>Markdown Document</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.plain-text</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>md</string>
+					<string>markdown</string>
+					<string>mdown</string>
+					<string>mkd</string>
+				</array>
+				<key>public.mime-type</key>
+				<string>text/markdown</string>
+			</dict>
+		</dict>
+	</array>
 </dict>
 </plist>

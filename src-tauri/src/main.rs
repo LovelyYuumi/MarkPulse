@@ -3,7 +3,9 @@
 mod files;
 mod workspace;
 
-use files::{Result, EXTENSIONS};
+use files::Result;
+#[cfg(target_os = "macos")]
+mod mac_picker;
 use serde_json::{json, Value};
 use std::{
     path::{Path, PathBuf},
@@ -72,6 +74,20 @@ fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
         let state = app.state::<Workspace>();
         let mut active = target.clone();
         for path in paths {
+            if path
+                .metadata()
+                .is_ok_and(|m| m.is_file() && m.len() > 16 * 1024 * 1024)
+                && !app
+                    .dialog()
+                    .message(format!(
+                        "{} 超过 16 MiB，载入全文可能占用较多内存。继续打开？",
+                        path.display()
+                    ))
+                    .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancel)
+                    .blocking_show()
+            {
+                continue;
+            }
             let result = lock(&state.books).open(&target, &path);
             match result {
                 Ok((owner, msg)) => {
@@ -90,8 +106,8 @@ fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
 }
 fn arguments(args: impl Iterator<Item = String>, cwd: &Path) -> Vec<PathBuf> {
     args.skip(1)
+        .filter(|arg| !arg.is_empty() && arg != "--" && !arg.starts_with("-psn_"))
         .map(|s| cwd.join(s))
-        .filter(|p| files::markdown(p))
         .collect()
 }
 
@@ -104,20 +120,23 @@ fn mail(window: WebviewWindow, state: State<Workspace>) -> Vec<Value> {
 
 #[tauri::command]
 async fn open_files(window: WebviewWindow) -> Result<()> {
-    let dialog = window
-        .dialog()
-        .file()
-        .set_parent(&window)
-        .add_filter("Markdown", EXTENSIONS);
-    if let Some(paths) = dialog.blocking_pick_files() {
-        route(
-            window.app_handle(),
-            Some(window.label().into()),
-            paths
-                .into_iter()
-                .filter_map(|p| p.into_path().ok())
-                .collect(),
-        );
+    #[cfg(target_os = "macos")]
+    let paths = mac_picker::pick(&window)?;
+    #[cfg(not(target_os = "macos"))]
+    let paths = {
+        let mut dialog = window.dialog().file().set_parent(&window);
+        for (title, extensions) in files::FILTERS {
+            dialog = dialog.add_filter(*title, extensions);
+        }
+        dialog
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|p| p.into_path().ok())
+            .collect::<Vec<_>>()
+    };
+    if !paths.is_empty() {
+        route(window.app_handle(), Some(window.label().into()), paths);
     }
     Ok(())
 }
@@ -146,11 +165,7 @@ async fn save(
     let path = if let Some(old) = original.as_ref().filter(|_| !save_as) {
         old.clone()
     } else {
-        let mut picker = window
-            .dialog()
-            .file()
-            .set_parent(&window)
-            .add_filter("Markdown", EXTENSIONS);
+        let mut picker = window.dialog().file().set_parent(&window);
         if let Some(path) = &original {
             if let Some(dir) = path.parent() {
                 picker = picker.set_directory(dir);
@@ -162,14 +177,7 @@ async fn save(
         let Some(dest) = picker.blocking_save_file() else {
             return Ok(None);
         };
-        let mut dest = dest.into_path().map_err(|e| e.to_string())?;
-        if dest.extension().is_none() {
-            dest.set_extension("md");
-            if dest.exists() {
-                return Err("同名 .md 文件已存在，请输入完整扩展名后确认覆盖。".into());
-            }
-        }
-        dest
+        dest.into_path().map_err(|e| e.to_string())?
     };
     lock(&state.books)
         .save(window.label(), key, &path, &text)
@@ -436,9 +444,15 @@ mod tests {
             "c.MDOWN",
             "d.mkd",
             "other.txt",
+            ".env",
+            "LICENSE",
+            "unknown.any",
+            "main.rs",
+            "--",
         ];
         let result = arguments(args.into_iter().map(String::from), base);
-        assert_eq!(result.len(), 4);
+        assert_eq!(result.len(), 9);
+        assert_eq!(result[5], base.join(".env"));
         assert_eq!(result[0], base.join("中文 #1.md"));
     }
 }

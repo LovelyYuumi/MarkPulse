@@ -29,6 +29,7 @@
   } from "../bridge/native";
   import { Tab } from "../documents/tab.svelte";
   import Reader from "../reader/Reader.svelte";
+  import TextReader from "../reader/TextReader.svelte";
   import mark from "../../src-tauri/mark.svg";
 
   let tabs = $state<Tab[]>([]);
@@ -233,17 +234,23 @@
     };
   }
   function editor(node: HTMLElement, tab: Tab) {
-    let destroyed = false,
-      cleanup: (() => void) | undefined;
+    let instance: ReturnType<typeof import("../editor/editor").mountEditor> | undefined;
+    let destroyed = false;
+    $effect(() => {
+      const language = tab.format.language;
+      instance?.setLanguage(language).catch(report);
+    });
     import("../editor/editor")
       .then(({ mountEditor }) => {
-        if (!destroyed) cleanup = mountEditor(node, tab);
+        if (destroyed) return;
+        instance = mountEditor(node, tab);
+        return instance.setLanguage(tab.format.language);
       })
       .catch(report);
     return {
       destroy() {
         destroyed = true;
-        cleanup?.();
+        instance?.destroy();
       },
     };
   }
@@ -341,15 +348,17 @@
     {#key active.id}
       {#if active.editing}
         <div class="source" use:editor={active}></div>
-      {:else}
+      {:else if active.format.kind === "markdown"}
         <Reader tab={active} {report} />
+      {:else}
+        <TextReader tab={active} />
       {/if}
     {/key}
   {:else}
     <div class="home">
       <img src={mark} width="88" height="88" alt="" />
       <h1>MarkPulse</h1>
-      <p>拖入 Markdown 文件，即刻阅读</p>
+      <p>拖入 Markdown 或其他文本文件</p>
       <div class="actions">
         <button onclick={() => run("openFile")}
           ><FolderOpen size={18} />打开文件<kbd>{mod}O</kbd></button

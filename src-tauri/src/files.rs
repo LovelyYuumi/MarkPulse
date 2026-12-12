@@ -8,22 +8,88 @@ use std::{
 use tempfile::NamedTempFile;
 
 pub type Result<T> = std::result::Result<T, String>;
-pub const EXTENSIONS: &[&str] = &["md", "markdown", "mdown", "mkd"];
-pub fn markdown(path: &Path) -> bool {
-    path.extension()
+pub const FILTERS: &[(&str, &[&str])] = &[
+    (
+        "所有支持的文本文件",
+        &[
+            "md", "markdown", "mdown", "mkd", "txt", "log", "json", "jsonc", "yaml", "yml", "toml",
+            "csv", "tsv", "xml", "ini", "env", "conf", "cfg", "js", "jsx", "mjs", "cjs", "ts",
+            "tsx", "py", "rs", "go", "sh", "bash", "sql", "css", "html", "htm", "diff", "patch",
+        ],
+    ),
+    ("Markdown", &["md", "markdown", "mdown", "mkd"]),
+    ("纯文本", &["txt", "log"]),
+    ("所有文件", &["*"]),
+];
+
+fn check_format(path: &Path) -> Result<()> {
+    let extension = path
+        .extension()
         .and_then(|v| v.to_str())
-        .is_some_and(|v| EXTENSIONS.contains(&v.to_ascii_lowercase().as_str()))
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if matches!(
+        extension.as_str(),
+        "pdf"
+            | "doc"
+            | "docx"
+            | "docm"
+            | "xls"
+            | "xlsx"
+            | "xlsm"
+            | "ppt"
+            | "pptx"
+            | "pptm"
+            | "mp3"
+            | "mp4"
+            | "m4a"
+            | "flac"
+            | "aac"
+            | "wav"
+            | "ogg"
+            | "opus"
+            | "avi"
+            | "mkv"
+            | "mov"
+            | "webm"
+            | "wmv"
+            | "m4v"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "gif"
+            | "heic"
+            | "avif"
+            | "zip"
+            | "gz"
+            | "7z"
+            | "rar"
+            | "exe"
+            | "dll"
+            | "dmg"
+    ) {
+        return Err("不支持此文件格式，请选择 UTF-8 文本。".into());
+    }
+    Ok(())
 }
 
 pub fn canonical(path: &Path) -> Result<PathBuf> {
-    if !markdown(path) {
-        return Err("请选择 Markdown 文件".into());
-    }
+    check_format(path)?;
     let resolved = dunce::canonicalize(path).map_err(|e| e.to_string())?;
-    if !resolved.is_file() || !markdown(&resolved) {
-        return Err("目标不是 Markdown 文件".into());
+    check_format(&resolved)?;
+    if !resolved.is_file() {
+        return Err("只能打开普通文本文件。".into());
     }
     Ok(resolved)
+}
+
+fn utf8_text(bytes: &[u8]) -> Result<&str> {
+    let raw = std::str::from_utf8(bytes).map_err(|_| "文件不是有效的 UTF-8，已阻止有损编辑。")?;
+    if raw.contains('\0') || raw.trim_start_matches('\u{feff}').starts_with("%PDF-") {
+        return Err("无法编辑二进制文件。".into());
+    }
+    Ok(raw)
 }
 
 pub fn same(a: &Path, b: &Path) -> bool {
@@ -44,11 +110,7 @@ pub struct FileInfo {
 
 impl FileInfo {
     fn decode(path: PathBuf, bytes: &[u8]) -> Result<Self> {
-        let raw =
-            std::str::from_utf8(bytes).map_err(|_| "文件不是有效的 UTF-8，已阻止有损编辑。")?;
-        if raw.contains('\0') {
-            return Err("无法编辑二进制文件".into());
-        }
+        let raw = utf8_text(bytes)?;
         let bom = raw.starts_with('\u{feff}');
         let raw = raw.strip_prefix('\u{feff}').unwrap_or(raw);
         let separators: Vec<_> = raw
@@ -114,7 +176,11 @@ impl FileInfo {
 
 fn signature(path: &Path) -> Result<Option<[u8; 32]>> {
     match fs::read(path) {
-        Ok(data) => Ok(Some(Sha256::digest(data).into())),
+        Ok(data) => {
+            // Save As must never turn an existing binary into a text document.
+            utf8_text(&data)?;
+            Ok(Some(Sha256::digest(data).into()))
+        }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.to_string()),
     }
@@ -127,16 +193,18 @@ pub struct Target {
 }
 impl Target {
     pub fn prepare(path: &Path, original: Option<&FileInfo>) -> Result<Self> {
-        if !markdown(path) {
-            return Err("请选择 .md、.markdown、.mdown 或 .mkd 文件名".into());
-        }
+        check_format(path)?;
         let requested = path;
         let path = if path.try_exists().map_err(|e| e.to_string())? {
             canonical(path)?
         } else {
-            dunce::canonicalize(path.parent().ok_or("无效目录")?)
-                .map_err(|e| e.to_string())?
-                .join(path.file_name().ok_or("文件名为空")?)
+            dunce::canonicalize(
+                path.parent()
+                    .filter(|p| !p.as_os_str().is_empty())
+                    .unwrap_or(Path::new(".")),
+            )
+            .map_err(|e| e.to_string())?
+            .join(path.file_name().ok_or("文件名为空")?)
         };
         if original.is_some_and(|o| o.path == requested && o.path != path) {
             return Err("文件路径已被重定向，请另存为。".into());
@@ -214,6 +282,55 @@ mod tests {
         assert_eq!(next.text, "new");
         assert_eq!(fs::read_to_string(p).unwrap(), "new");
     }
+    #[test]
+    fn text_paths_roundtrip_without_adding_an_extension() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "notes.TXT",
+            "debug.log",
+            "代码 1.py",
+            "settings.jsonc",
+            "data.tsv",
+            "a.custom",
+            "LICENSE",
+            ".env",
+        ] {
+            let p = dir.path().join(name);
+            fs::write(&p, "\u{feff}a\r\nb\r\n").unwrap();
+            let base = FileInfo::read(p.clone()).unwrap();
+            let updated = Target::prepare(&p, Some(&base))
+                .unwrap()
+                .write(Some(&base), "a\n新内容\n")
+                .unwrap();
+            assert_eq!(updated.path.file_name().unwrap(), name);
+            assert_eq!(fs::read_to_string(p).unwrap(), "\u{feff}a\r\n新内容\r\n");
+        }
+    }
+
+    #[test]
+    fn binary_files_cannot_be_opened_or_overwritten() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(canonical(dir.path()).is_err());
+        for (name, bytes) in [
+            ("report.PDF", &b"plain"[..]),
+            ("book.xlsx", b"text"),
+            ("doc.docx", b"text"),
+            ("slides.pptx", b"text"),
+            ("audio.mp3", b"text"),
+            ("video.mp4", b"text"),
+            ("binary.dat", b"abc\0xyz"),
+            ("invalid.txt", b"\xff"),
+            ("renamed", b"%PDF-1.4"),
+        ] {
+            let path = dir.path().join(name);
+            fs::write(&path, bytes).unwrap();
+            assert!(FileInfo::read(path.clone()).is_err());
+            assert!(Target::prepare(&path, None).is_err());
+            assert_eq!(fs::read(path).unwrap(), bytes);
+        }
+        assert!(Target::prepare(&dir.path().join("new.docx"), None).is_err());
+    }
+
     #[test]
     fn no_silent_overwrite() {
         let dir = tempfile::tempdir().unwrap();

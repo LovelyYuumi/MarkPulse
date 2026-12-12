@@ -1,6 +1,6 @@
 # Contributing to MarkPulse
 
-Read the [setup guide](README.md#try-it) and [design notes](docs/architecture.zh-CN.md). The project focuses on opening, reading and editing local Markdown files. For a new feature or theme, describe the intended workflow in an issue before making broad changes.
+Read the [setup guide](README.en.md#local-development) and [design notes](docs/architecture.zh-CN.md). The project focuses on opening, reading and editing local Markdown files. For a new feature or theme, describe the intended workflow in an issue before making broad changes.
 
 ## Local checks
 

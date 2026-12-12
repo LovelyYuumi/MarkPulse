@@ -66,7 +66,7 @@
           } else if (target instanceof HTMLElement && target.dataset.language !== "text") {
             import("./highlight")
               .then(({ colorize }) => {
-                if (active) colorize(target);
+                if (active) return colorize(target);
               })
               .catch(report);
           }

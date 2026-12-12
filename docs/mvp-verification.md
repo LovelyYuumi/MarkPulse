@@ -8,11 +8,17 @@
 - Moving an unsaved draft to a second window, closing its tab and checking the save, discard and cancel choices.
 - Windows x64 GNU target checked and cross-compiled from macOS with LLVM-MinGW. The executable imports WebView2Loader.dll. Keep it next to the executable for portable testing.
 
+## UTF-8 and installer checks
+
+- A packaged Apple Silicon build opened an extensionless file, a temporary dotfile, JSON and TXT in separate tabs. Literal Markdown and HTML stayed visible. A TXT edit preserved its UTF-8 BOM, CRLF and final newline. The native open panel showed four filter options.
+- The asset collector was tested with local fixture directories. The macOS installer used a locally generated DMG and temporary destination directories. Architecture selection, fallback, update and hash rejection were tested with simulated release downloads.
+- PowerShell was tested on macOS with mocked Windows detection, download and installer launch. The tests exercised version selection, silent mode, integrity failure and nonzero exit codes. Native Windows installation, real release downloads and hosted workflow execution remain unverified.
+
 ## To verify on the target operating systems
 
 Use disposable copies of [first.md](../tests/fixtures/first.md). Do not change the default file handler on a shared machine.
 
-1. Build and install a signed or local test package. On Windows, test NSIS and MSI separately. Check that the application is offered for all four supported extensions. Choose it through the system UI on a test profile.
+1. Build and install a signed or local test package. On Windows, test NSIS and MSI separately. Check that the application is offered for all four Markdown extensions and listed secondary text types, without altering source code defaults. Choose it through the system UI on a test profile.
 2. Double-click a file with the app closed. Repeat with it running, then repeat with the original window minimized. Verify only one editable copy is open.
 3. Drag files to the window and, on macOS, to the Dock. Check Unicode, mixed case and spaced file names.
 4. Edit a file, move it to a different window, undo and redo. Check Save As, cancellation and a destination already open in the other window.

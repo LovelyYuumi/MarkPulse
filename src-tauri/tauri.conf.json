@@ -34,6 +34,20 @@
         "role": "Editor",
         "rank": "Alternate",
         "mimeType": "text/markdown"
+      },
+      {
+        "ext": ["txt", "log"],
+        "name": "Plain Text",
+        "description": "Plain Text",
+        "role": "Editor",
+        "rank": "Alternate"
+      },
+      {
+        "ext": ["json", "jsonc", "yaml", "yml", "toml", "csv", "tsv", "xml", "ini"],
+        "name": "Structured Text",
+        "description": "Structured Text",
+        "role": "Editor",
+        "rank": "Alternate"
       }
     ]
   }
