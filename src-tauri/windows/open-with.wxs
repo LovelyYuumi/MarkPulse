@@ -4,8 +4,8 @@
     <DirectoryRef Id="INSTALLDIR">
       <Component Id="MarkPulseTextOpenWith" Guid="478CCFB8-BF23-42AA-BD06-8F6E3F91B719">
         <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text" Type="string" Value="MarkPulse Text" KeyPath="yes" />
-        <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text\DefaultIcon" Type="string" Value="&quot;[#Path]&quot;,0" />
-        <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text\shell\open\command" Type="string" Value="&quot;[#Path]&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text\DefaultIcon" Type="string" Value="&quot;[INSTALLDIR]markpulse.exe&quot;,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\MarkPulse.Text\shell\open\command" Type="string" Value="&quot;[INSTALLDIR]markpulse.exe&quot; &quot;%1&quot;" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.txt\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.log\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.json\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />

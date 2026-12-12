@@ -61,6 +61,7 @@ jobs:
         if: github.ref == 'refs/heads/main'
         run: |
           rm -rf "src-tauri/target/$TARGET/release/bundle"
+          touch src-tauri/tauri.conf.json
           pnpm tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
           version=$(node -p "require('./package.json').version")
           node scripts/release-assets.mjs collect "v$version" "$TARGET"
@@ -77,7 +78,7 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw "$app/Contents/Info.plist")" = io.github.lovelyyuumi.markpulse
           arch=arm64
           if [[ "$TARGET" == x86_64-* ]]; then arch=x86_64; fi
-          lipo -verify_arch "$arch" "$app/Contents/MacOS/markpulse"
+          lipo "$app/Contents/MacOS/markpulse" -verify_arch "$arch"
       - name: Install and uninstall on Windows
         if: github.ref == 'refs/heads/main' && runner.os == 'Windows'
         shell: pwsh
