@@ -57,6 +57,9 @@ jobs:
       - run: cargo fmt --manifest-path src-tauri/Cargo.toml --check
       - run: cargo check --manifest-path src-tauri/Cargo.toml --locked --target "$TARGET"
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - name: Exercise the native WebView PDF renderer
+        if: github.ref == 'refs/heads/main' && !startsWith(matrix.target, 'x86_64-apple')
+        run: cargo run --manifest-path src-tauri/Cargo.toml --locked --example pdf_smoke
       - name: Build native packages
         if: github.ref == 'refs/heads/main'
         run: |

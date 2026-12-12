@@ -118,7 +118,11 @@ pub fn setup(app: &AppHandle) -> Result<()> {
                 (last(app), event.id().as_ref().strip_prefix("mp-"))
             {
                 if command == "show-all" {
-                    for window in app.webview_windows().values() {
+                    for window in app
+                        .webview_windows()
+                        .values()
+                        .filter(|w| w.label().starts_with("main-"))
+                    {
                         let _ = window.show();
                         let _ = window.unminimize();
                     }

@@ -22,7 +22,7 @@ pub const FILTERS: &[(&str, &[&str])] = &[
     ("所有文件", &["*"]),
 ];
 
-fn check_format(path: &Path) -> Result<()> {
+pub fn check_format(path: &Path) -> Result<()> {
     let extension = path
         .extension()
         .and_then(|v| v.to_str())

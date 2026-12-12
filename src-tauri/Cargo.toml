@@ -33,3 +33,9 @@ opt-level = "s"
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSString", "NSURL"] }
 objc2-app-kit = { version = "0.3", default-features = false, features = ["NSOpenPanel", "NSPopUpButton", "NSSavePanel", "NSApplication", "NSView", "NSControl", "NSButton"] }
+libc = "0.2"
+objc2-web-kit = { version = "0.3", default-features = false, features = ["WKWebView", "objc2-app-kit"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = {version = "0.62", features=["Win32_Storage_FileSystem"]}
+webview2-com = "0.39"

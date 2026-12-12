@@ -2149,10 +2149,12 @@ name = "markpulse"
 version = "0.1.0"
 dependencies = [
  "dunce",
+ "libc",
  "notify",
  "objc2",
  "objc2-app-kit",
  "objc2-foundation",
+ "objc2-web-kit",
  "same-file",
  "serde",
  "serde_json",
@@ -2164,6 +2166,8 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
  "tempfile",
+ "webview2-com",
+ "windows",
 ]
 
 [[package]]

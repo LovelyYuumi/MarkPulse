@@ -19,7 +19,7 @@ pub fn is_image(p: &Path) -> bool {
         "png" | "jpeg" | "jpg" | "gif" | "webp" | "avif"
     )
 }
-fn format(bytes: &[u8]) -> Result<&'static str> {
+pub fn format(bytes: &[u8]) -> Result<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Ok("png")
     } else if bytes.starts_with(&[255, 216, 255]) {

@@ -307,3 +307,55 @@ it("inserts the path returned by native image storage into the active Markdown t
     headers: { "x-document-id": "1" },
   });
 });
+describe("file actions", () => {
+  it("selects just the stem, keeps unsaved edits across rename and exports the active buffer", async () => {
+    await launch("/work/draft.1.md", "# Original");
+    click("源码");
+    await vi.waitFor(() => expect(document.querySelector(".cm-editor")).toBeTruthy());
+    const { EditorView } = await import("@codemirror/view");
+    const editor = EditorView.findFromDOM(document.querySelector(".cm-editor")!)!;
+    editor.dispatch({ changes: { from: editor.state.doc.length, insert: " revision" } });
+    await tick();
+    key("F2", "F2", { ctrlKey: false });
+    await tick();
+    const input = document.querySelector<HTMLInputElement>("[aria-label=新文件名]")!;
+    expect(input.selectionEnd).toBe("draft.1".length);
+    input.value = "changed.md";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    native.invoke.mockImplementation(async (cmd) =>
+      cmd === "rename_file" ? "/work/changed.md" : null,
+    );
+    input.form!.requestSubmit();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".tabname")?.textContent).toContain("changed.md"),
+    );
+    expect(document.querySelector(".close i")).toBeTruthy();
+    expect(editor.state.doc.toString()).toBe("# Original revision");
+    key("KeyR", "R", { shiftKey: true });
+    expect(native.invoke).toHaveBeenCalledWith("reveal_file", { key: 1 });
+    key("KeyE", "E", { shiftKey: true });
+    await vi.waitFor(() =>
+      expect(native.invoke).toHaveBeenCalledWith("export_document", {
+        key: 1,
+        format: "html",
+        html: expect.stringContaining("Original revision"),
+      }),
+    );
+    expect(document.querySelector(".close i")).toBeTruthy();
+  });
+  it("keeps the original tab and shows the rename error inline", async () => {
+    await launch("/work/.env", "abc");
+    key("F2", "F2", { ctrlKey: false });
+    await tick();
+    const input = document.querySelector<HTMLInputElement>("[aria-label=新文件名]")!;
+    expect(input.selectionEnd).toBe(4);
+    input.value = "other.env";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    native.invoke.mockRejectedValueOnce("文件已存在");
+    input.form!.requestSubmit();
+    await vi.waitFor(() =>
+      expect(document.querySelector("dialog p")?.textContent).toContain("文件已存在"),
+    );
+    expect(document.querySelector(".tabname")?.textContent).toContain(".env");
+  });
+});

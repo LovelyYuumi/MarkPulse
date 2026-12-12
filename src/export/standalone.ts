@@ -1,0 +1,160 @@
+import { invoke } from "@tauri-apps/api/core";
+import { documentFormat } from "../documents/format";
+import { render } from "../reader/render";
+import { rows } from "../reader/csv";
+import type { Theme } from "../themes/catalog";
+import typography from "../themes/typography.css?inline";
+import print from "./print.css?inline";
+
+interface Snapshot {
+  key: number;
+  path: string | null;
+  text: string;
+  name: string;
+  theme: Theme;
+  font: number;
+}
+async function inlineMath() {
+  const { default: css } = await import("katex/dist/katex.min.css?raw");
+  const fonts = import.meta.glob<string>("/node_modules/katex/dist/fonts/*.woff2", {
+    query: "?inline",
+    import: "default",
+  });
+  const urls = new Map(
+    await Promise.all(
+      Object.entries(fonts).map(
+        async ([path, load]) => [path.split("/").pop(), await load()] as const,
+      ),
+    ),
+  );
+  return css.replace(/src:url\(fonts\/([\w-]+\.woff2)\)[^}]+/g, (_, name) => {
+    const url = urls.get(name);
+    if (!url?.startsWith("data:")) throw Error("数学字体未能内嵌");
+    return "src:url(" + url + ') format("woff2")';
+  });
+}
+
+async function embed(img: HTMLImageElement, key: number) {
+  const relative = decodeURIComponent(img.dataset.path!);
+  const data = await invoke<ArrayBuffer>("image_bytes", { key, relative });
+  const b = new Uint8Array(data);
+  const mime =
+    b[0] === 137
+      ? "png"
+      : b[0] === 255
+        ? "jpeg"
+        : b[0] === 71
+          ? "gif"
+          : b[0] === 82
+            ? "webp"
+            : "avif";
+  img.removeAttribute("data-path");
+  img.removeAttribute("decoding");
+  img.src = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(new Blob([data], { type: "image/" + mime }));
+  });
+  await img.decode();
+}
+
+function populate(root: HTMLElement, { path, text }: Snapshot) {
+  const { kind, language } = documentFormat(path);
+  if (kind === "markdown") {
+    root.innerHTML = render(text);
+    return;
+  }
+  if (kind === "csv") {
+    const table = document.createElement("table");
+    const head = table.createTHead(),
+      body = table.createTBody();
+    rows(text, path?.toLowerCase().endsWith(".tsv") ? "\t" : ",").forEach(({ cells }, i) => {
+      const row = document.createElement("tr");
+      for (const value of cells) {
+        const cell = document.createElement(i ? "td" : "th");
+        cell.textContent = value;
+        row.append(cell);
+      }
+      (i ? body : head).append(row);
+    });
+    root.append(table);
+    return;
+  }
+  const pre = document.createElement("pre"),
+    code = document.createElement("code");
+  pre.className = "plain";
+  code.textContent = text;
+  code.dataset.language = language;
+  pre.append(code);
+  root.append(pre);
+}
+
+export async function standalone(snapshot: Snapshot) {
+  const root = document.createElement("article");
+  root.className = "paper";
+  root.style.cssText =
+    "position:fixed;left:-12000px;top:0;width:760px;visibility:hidden;pointer-events:none";
+  root.inert = true;
+  populate(root, snapshot);
+  document.body.append(root);
+  try {
+    let warnings = root.querySelectorAll(".image-fallback").length;
+    let math = "";
+    for (const img of root.querySelectorAll<HTMLImageElement>("img[data-path]")) {
+      try {
+        await embed(img, snapshot.key);
+      } catch {
+        warnings++;
+        img.replaceWith(document.createTextNode(img.alt + "（图片未加载）"));
+      }
+    }
+    const formulas = root.querySelectorAll<HTMLElement>(".formula");
+    if (formulas.length) {
+      const { typeset } = await import("../reader/enrich");
+      math = await inlineMath();
+      for (const formula of formulas) {
+        await typeset(formula);
+        if (formula.querySelector(".katex-error")) warnings++;
+      }
+    }
+    for (const code of root.querySelectorAll<HTMLElement>("code[data-language]")) {
+      const lang = code.dataset.language!.toLowerCase();
+      if (lang === "mermaid") {
+        try {
+          const { diagram } = await import("../reader/enrich");
+          await diagram(code);
+          if (!code.closest("pre")?.hidden) warnings++;
+        } catch {
+          warnings++;
+        }
+      } else if (lang !== "text" && (code.textContent?.length ?? 0) < 256000) {
+        const { colorize } = await import("../reader/highlight");
+        await colorize(code);
+      }
+    }
+    root
+      .querySelectorAll("button,pre[hidden],span[data-source-line]:empty")
+      .forEach((n) => n.remove());
+    root.querySelectorAll("a[href]").forEach((link) => {
+      if (!/^(#|https?:\/\/|mailto:)/i.test(link.getAttribute("href")!))
+        link.removeAttribute("href");
+    });
+    root.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach((node, i) => {
+      node.id = "section-" + i;
+      const slug = node.textContent?.toLowerCase().replace(/\s+/g, "-");
+      for (const link of root.querySelectorAll("a[href^='#']")) {
+        if (link.getAttribute("href") === "#" + encodeURI(slug ?? ""))
+          link.setAttribute("href", "#" + node.id);
+      }
+    });
+    const { theme, font, name } = snapshot;
+    const title = document.createElement("title");
+    title.textContent = name;
+    const tokens = `:root{color-scheme:${theme.dark ? "dark" : "light"};--ink:${theme.ink};--paper:${theme.paper};--accent:${theme.accent};--size:${font}px;--code:${theme.dark ? "#ffaabc" : "#994355"};--keyword:${theme.dark ? "#d5aaff" : "#7840a8"};--string:${theme.dark ? "#81deba" : "#14644d"}}`;
+    const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">${title.outerHTML}<style>${tokens}${typography}${math}${print}</style></head><body><article class="paper">${root.innerHTML}</article></body></html>`;
+    return { html, warnings };
+  } finally {
+    root.remove();
+  }
+}

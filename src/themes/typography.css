@@ -1,0 +1,210 @@
+.paper {
+  margin: auto;
+  width: min(760px, calc(100% - clamp(40px, 10vw, 128px)));
+  padding: clamp(32px, 6vh, 76px) 0 22vh;
+  font-size: var(--size);
+  line-height: 1.76;
+  line-break: strict;
+  font-kerning: normal;
+}
+.paper > :first-child {
+  margin-top: 0;
+}
+.paper :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 670;
+  line-height: 1.32;
+  margin: 1.55em 0 0.62em;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.paper h1 {
+  font-size: 2em;
+  margin-bottom: 0.85em;
+  letter-spacing: -0.028em;
+}
+.paper h2 {
+  font-size: 1.52em;
+}
+.paper h3 {
+  font-size: 1.22em;
+}
+.paper p,
+.paper ul,
+.paper ol {
+  margin: 0.92em 0;
+}
+.paper li {
+  margin: 0.24em 0;
+}
+.paper li::marker {
+  color: var(--muted);
+}
+.paper li :is(ul, ol) {
+  margin: 0.2em 0;
+}
+.paper .task {
+  list-style: none;
+}
+.paper .task input {
+  margin-left: -1.32em;
+  accent-color: var(--accent);
+}
+.paper :is(ol, ul) {
+  padding-left: 1.55em;
+}
+.paper a {
+  color: var(--accent);
+  text-underline-offset: 3px;
+  text-decoration-color: var(--accent);
+}
+.paper a:hover {
+  text-decoration-color: currentColor;
+}
+.paper :is(img, video) {
+  display: block;
+  max-width: 100%;
+  margin: 1.5em auto;
+  border-radius: 6px;
+}
+.paper blockquote {
+  margin: 1.25em 0;
+  border-left: 3px solid var(--accent);
+  padding: 0.22em 1.1em;
+  background: var(--tint);
+  border-radius: 0 7px 7px 0;
+  color: var(--muted);
+}
+.paper blockquote p {
+  margin: 0.32em 0;
+}
+.paper hr {
+  border: 0;
+  border-top: 1px solid var(--edge);
+  margin: 2.1em 0;
+}
+.paper table {
+  border-collapse: collapse;
+  display: block;
+  overflow: auto;
+  font-size: 0.94em;
+  margin: 1.25em 0;
+  overflow-wrap: normal;
+}
+.paper :is(th, td) {
+  border: 1px solid var(--edge);
+  padding: 0.43em 0.85em;
+  min-width: 78px;
+  text-align: left;
+}
+.paper th {
+  background: var(--soft);
+  font-weight: 600;
+}
+.paper code {
+  font: 0.86em/1.65 var(--mono);
+  color: var(--code);
+  padding: 0.12em 0.34em;
+  background: var(--soft);
+  border-radius: 4px;
+}
+.paper pre,
+.fence {
+  background: var(--soft);
+  border-radius: 10px;
+  margin: 1.3em 0;
+}
+.paper pre {
+  padding: 17px 20px;
+  overflow: auto;
+  line-height: 1.5;
+}
+.paper pre code {
+  padding: 0;
+  color: var(--ink);
+  background: none;
+}
+.fence pre {
+  margin: 0;
+  padding-top: 8px;
+}
+.fence > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 9px 12px 0 20px;
+}
+.fence button {
+  border-radius: 5px;
+  padding: 4px 7px;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-type {
+  color: var(--keyword);
+}
+.hljs-string,
+.hljs-attr {
+  color: var(--string);
+}
+.hljs-comment,
+.image-fallback,
+.empty,
+.footnotes {
+  color: var(--muted);
+}
+.hljs-number,
+.hljs-literal {
+  color: var(--code);
+}
+.hljs-title,
+.hljs-built_in {
+  color: var(--accent);
+}
+.yaml {
+  border-bottom: 1px solid var(--edge);
+  margin-bottom: 24px;
+  padding-bottom: 10px;
+}
+.yaml summary {
+  font: 13px var(--mono);
+  color: var(--muted);
+  cursor: pointer;
+}
+div.formula {
+  overflow: auto;
+  text-align: center;
+}
+.paper .diagram {
+  padding: 14px;
+  background: white;
+  max-width: 96%;
+  margin: 10px auto 18px;
+}
+.fence:has(.diagram) {
+  padding-bottom: 1px;
+}
+.paper :is(th, td) {
+  font-variant-numeric: tabular-nums;
+}
+.paper tbody tr:nth-child(even) {
+  background: var(--soft);
+}
+.paper :is(pre, code) {
+  tab-size: 4;
+  font-variant-ligatures: none;
+}
+.paper pre {
+  font-family: var(--mono);
+}
+.paper sup {
+  line-height: 0;
+}
+.paper .footnotes {
+  font-size: 0.9em;
+}
+.paper .footnote-backref {
+  text-decoration: none;
+}

@@ -2,8 +2,11 @@
 
 mod assets;
 mod desktop;
+mod export;
 mod files;
 mod monitor;
+mod operations;
+mod pdf;
 mod workspace;
 
 use files::Result;
@@ -269,7 +272,7 @@ async fn finish_window(window: WebviewWindow, quit: bool) -> Result<()> {
     let other = app
         .webview_windows()
         .keys()
-        .find(|k| *k != window.label())
+        .find(|k| k.starts_with("main-") && *k != window.label())
         .cloned();
     window.destroy().map_err(|e| e.to_string())?;
     if let Some(name) = other.filter(|_| quit) {
@@ -315,9 +318,9 @@ async fn image_bytes(
     {
         return Err("不支持的图片或图片过大".into());
     }
-    std::fs::read(path)
-        .map(tauri::ipc::Response::new)
-        .map_err(|e| e.to_string())
+    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    assets::format(&bytes)?;
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 #[cfg(target_os = "macos")]
@@ -349,6 +352,14 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     ] {
         file = file.item(&MenuItem::with_id(app, id, title, true, Some(shortcut))?);
     }
+    file = file
+        .separator()
+        .text("rename", "重命名…")
+        .text("reveal", "在 Finder 中显示")
+        .text("copyPath", "复制文件路径")
+        .separator()
+        .text("html", "导出 HTML…")
+        .text("pdf", "导出 PDF…");
     let edit = SubmenuBuilder::new(app, "编辑")
         .undo()
         .redo()
@@ -386,7 +397,7 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
-    tauri::Builder::default()
+    pdf::install(tauri::Builder::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             route(app, None, arguments(args.into_iter(), Path::new(&cwd)));
         }))
@@ -402,6 +413,9 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             mail,
+            export::export_document,
+            operations::reveal_file,
+            operations::rename_file,
             open_files,
             draft,
             new_window,
@@ -440,6 +454,9 @@ fn main() {
         .on_window_event(|win, event| {
             let app = win.app_handle();
             let name = win.label();
+            if !name.starts_with("main-") {
+                return;
+            }
             match event {
                 WindowEvent::Focused(true) => recent(app, name),
                 WindowEvent::Focused(false) => desktop::end_recording(app, name),

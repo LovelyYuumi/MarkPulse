@@ -21,6 +21,7 @@
   import { Tab } from "../documents/tab.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { message } from "@tauri-apps/plugin-dialog";
+  import Rename from "./Rename.svelte";
   import Document from "./Document.svelte";
   import Panel from "./Panel.svelte";
   import FindBar from "./FindBar.svelte";
@@ -45,24 +46,37 @@
   let closing = $state(false);
   let timeout: ReturnType<typeof setTimeout>;
   const entries = commandList(mac);
-  const items = entries.filter((e) =>
-    [
-      "draft",
-      "window",
-      "openFile",
-      "save",
-      "saveAs",
-      "reopen",
-      "detach",
-      "close",
-      "outline",
-      "format",
-      "palette",
-      "gallery",
-      "shortcuts",
-      "settings",
-    ].includes(e.id),
+  let renaming = $state<Tab>();
+  let exporting = $state<Tab>();
+  const fileActions = [
+    "save",
+    "saveAs",
+    "rename",
+    "reveal",
+    "copyPath",
+    "html",
+    "pdf",
+    "detach",
+    "close",
+  ];
+  const menuIds = $derived(
+    menu?.tab
+      ? fileActions
+      : [
+          "draft",
+          "window",
+          "openFile",
+          "reopen",
+          ...fileActions,
+          "outline",
+          "format",
+          "palette",
+          "gallery",
+          "shortcuts",
+          "settings",
+        ],
   );
+  const items = $derived(menuIds.map((id) => entries.find((entry) => entry.id === id)!));
   const appearance = matchMedia("(prefers-color-scheme: dark)");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let systemDark = $state(appearance.matches),
@@ -77,7 +91,13 @@
   let find = $state<"find" | "replace" | null>(null);
   let query = $state("");
   let bar = $state<FindBar>();
-  function available(action: string) {
+  function available(action: string, target = active) {
+    if (fileActions.includes(action)) {
+      if (!target || target.moving || target.saving) return false;
+      if (["rename", "reveal", "copyPath"].includes(action) && !target.path) return false;
+      if (action === "html" || action === "pdf") return !exporting;
+      if (exporting === target && !["copyPath", "reveal"].includes(action)) return false;
+    }
     if (action === "split") return !!active?.canSplit;
     if (action === "outline") return active?.format.kind === "markdown";
     if (action === "format") return active?.format.kind === "json";
@@ -172,7 +192,7 @@
     if (current === tab.id) current = tabs[Math.min(index, tabs.length - 1)]?.id;
   }
   async function save(tab: Tab, saveAs = false) {
-    if (tab.saving || tab.moving) return false;
+    if (tab.saving || tab.moving || exporting === tab) return false;
     let overwrite: string | undefined;
     if (!saveAs && tab.conflict?.missing) {
       report("文件已被移除，请另存为。");
@@ -194,11 +214,7 @@
       const text = tab.text;
       const result = await invoke<string | null>("save", { key: tab.id, text, saveAs, overwrite });
       if (!result) return false;
-      tab.path = result;
-      if (!tab.canSplit && tab.split) {
-        tab.split = false;
-        tab.editing = true;
-      }
+      changePath(tab, result);
       tab.conflict = undefined;
       tab.saved = text;
       return !tab.dirty;
@@ -207,8 +223,59 @@
       check(tab);
     }
   }
+  function changePath(tab: Tab, path: string) {
+    tab.path = path;
+    if (tab.format.kind !== "markdown") tab.outline = false;
+    if (!tab.canSplit && tab.split) {
+      tab.split = false;
+      tab.editing = true;
+    }
+  }
+  async function rename(tab: Tab, name: string) {
+    if (!available("rename", tab)) throw Error("文件正在使用，请稍后再试。");
+    ++tab.checking;
+    tab.saving = true;
+    try {
+      changePath(tab, await invoke<string>("rename_file", { key: tab.id, name }));
+    } finally {
+      tab.saving = false;
+      check(tab);
+    }
+  }
+  async function exportFile(tab: Tab, format: "html" | "pdf") {
+    const snapshot = {
+      key: tab.id,
+      name: tab.name,
+      text: tab.text,
+      path: tab.path,
+      theme,
+      font: prefs.font,
+    };
+    exporting = tab;
+    try {
+      const { standalone } = await import("../export/standalone");
+      const { html, warnings } = await standalone(snapshot);
+      if (
+        warnings &&
+        (await message(warnings + " 处图片或公式、图表无法渲染。保留说明或源码并继续导出？", {
+          kind: "warning",
+          title: snapshot.name,
+          buttons: "OkCancel",
+        })) !== "Ok"
+      )
+        return;
+      const dest = await invoke<string | null>("export_document", {
+        key: snapshot.key,
+        format,
+        html,
+      });
+      if (dest) report("已导出至 " + dest);
+    } finally {
+      exporting = undefined;
+    }
+  }
   async function canClose(tab: Tab) {
-    if (tab.saving || tab.moving) return false;
+    if (tab.saving || tab.moving || exporting === tab) return false;
     if (!tab.dirty) return true;
     select(tab.id);
     const choice = await confirmClose(tab);
@@ -315,7 +382,11 @@
   }
   async function run(action: string, tab = active) {
     menu = undefined;
-    if (closing) return;
+    if (closing || renaming) return;
+    if (fileActions.includes(action) && !available(action, tab)) {
+      if (tab && !tab.path) report("请先保存文档。");
+      return;
+    }
     try {
       if (action.startsWith("theme-")) {
         await patch(chooseTheme(themeById(action.slice(6))));
@@ -390,6 +461,22 @@
           find = action;
           await tick();
           bar?.focus();
+          break;
+        case "rename":
+          if (tab) renaming = tab;
+          break;
+        case "reveal":
+          if (tab) await invoke("reveal_file", { key: tab.id });
+          break;
+        case "copyPath":
+          if (tab?.path) {
+            await navigator.clipboard.writeText(tab.path);
+            report("已复制文件路径");
+          }
+          break;
+        case "html":
+        case "pdf":
+          if (tab) await exportFile(tab, action);
           break;
         case "save":
         case "saveAs":
@@ -469,7 +556,7 @@
     }
   }
   function keyboard(event: KeyboardEvent) {
-    if (panel || event.isComposing || event.defaultPrevented) return;
+    if (renaming || panel || event.isComposing || event.defaultPrevented) return;
     if (event.key === "Escape") {
       menu = undefined;
       notice = "";
@@ -511,8 +598,8 @@
   function context(event: MouseEvent, tab?: Tab) {
     event.preventDefault();
     menu = {
-      x: Math.min(innerWidth - 258, event.clientX),
-      y: Math.max(6, Math.min(innerHeight - 520, event.clientY)),
+      x: tab ? Math.min(innerWidth - 280, event.clientX) : innerWidth - 280,
+      y: tab ? Math.max(6, Math.min(innerHeight - 368, event.clientY)) : 44,
       tab,
     };
   }
@@ -704,7 +791,11 @@
 {#if menu}
   <div class="menu" style:left={menu.x + "px"} style:top={menu.y + "px"}>
     {#each items as item (item.id)}
-      <button disabled={!available(item.id)} onclick={() => run(item.id, menu?.tab ?? active)}>
+      <button
+        class:group={["rename", "html", "detach", "outline", "palette"].includes(item.id)}
+        disabled={!available(item.id, menu.tab ?? active)}
+        onclick={() => run(item.id, menu?.tab ?? active)}
+      >
         {item.title}<kbd>{human(item.keys, mac)}</kbd>
       </button>
     {/each}
@@ -728,6 +819,18 @@
     />
   {/key}
 {/if}
+{#if renaming}
+  {@const target = renaming}
+  <Rename
+    tab={target}
+    rename={(name) => rename(target, name)}
+    close={() => {
+      renaming = undefined;
+      focusContent();
+    }}
+  />
+{/if}
+{#if exporting && !notice}<div class="notice" role="status">正在导出 {exporting.name}…</div>{/if}
 {#if notice}
   <button class="notice" aria-live="polite" onclick={() => (notice = "")}
     >{notice}<X size={16} /></button

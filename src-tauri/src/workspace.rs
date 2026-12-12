@@ -41,7 +41,7 @@ pub fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Books {
-    fn find(&self, path: &Path) -> Option<(String, u64)> {
+    pub fn find(&self, path: &Path) -> Option<(String, u64)> {
         self.docs.iter().find_map(|(&id, doc)| {
             doc.file
                 .as_ref()
@@ -134,6 +134,27 @@ impl Books {
         self.docs.get_mut(&key).unwrap().file = Some(file);
         Ok(path)
     }
+    pub fn rename(&mut self, label: &str, key: u64, name: &str) -> Result<(PathBuf, PathBuf)> {
+        let from = self.path(label, key)?.ok_or("请先保存文档。")?;
+        let to = crate::operations::destination(&from, name)?;
+        if self.transfers.values().any(|v| *v == key) {
+            return Err("标签正在转移。".into());
+        }
+        if self.find(&to).is_some_and(|(_, id)| id != key) {
+            return Err("目标文件已在另一个标签打开。".into());
+        }
+        let file = self
+            .docs
+            .get_mut(&key)
+            .and_then(|doc| doc.file.as_mut())
+            .ok_or("文档已关闭。")?;
+        if FileInfo::read(from.clone())?.version() != file.version() {
+            return Err("原文件已在外部修改，请先处理冲突。".into());
+        }
+        crate::operations::rename_disk(&from, &to)?;
+        file.path = to.clone();
+        Ok((from, to))
+    }
     pub fn close(&mut self, label: &str, key: u64) -> Result<()> {
         self.owned(label, key)?;
         if self.transfers.values().any(|v| *v == key) {
@@ -186,6 +207,23 @@ pub fn focus(app: &AppHandle, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rename_preserves_identity_and_baseline() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("old.md");
+        std::fs::write(&old, "on disk").unwrap();
+        let mut b = Books::default();
+        let key = b.open("a", &old).unwrap().1["id"].as_u64().unwrap();
+        assert!(b.rename("b", key, "wrong.txt").is_err());
+        let (_, new) = b.rename("a", key, "新文档 #2.txt").unwrap();
+        assert!(!old.exists());
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "on disk");
+        assert_eq!(b.open("b", &new).unwrap().1["id"], key);
+        b.save("a", key, &new, "edited", None).unwrap();
+        std::fs::write(&new, "external").unwrap();
+        assert!(b.rename("a", key, "else.txt").is_err());
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), "external");
+    }
     #[test]
     fn deduplicate_and_move() {
         let dir = tempfile::tempdir().unwrap();
