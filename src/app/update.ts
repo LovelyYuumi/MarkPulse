@@ -3,6 +3,7 @@ import type { Position } from "../documents/navigation";
 export type Phase =
   "idle" | "available" | "downloading" | "ready" | "preparing" | "installing" | "failed";
 export interface Progress {
+  revision: number;
   phase: Phase;
   version: string;
   bytes: number;
@@ -11,6 +12,7 @@ export interface Progress {
   onExit: boolean;
 }
 export const idle: Progress = {
+  revision: 0,
   phase: "idle",
   version: "",
   bytes: 0,

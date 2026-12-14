@@ -647,6 +647,7 @@ describe("recent reading and update dialogs", () => {
         return { automatic: true, background: false, checked: 0, skipped: "" };
       if (cmd === "update_action")
         return {
+          revision: checked ? 1 : 0,
           phase: checked ? "available" : "idle",
           version: checked ? "99.2.3" : "",
           total: null,

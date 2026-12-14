@@ -12,7 +12,13 @@ window.addEventListener("DOMContentLoaded", async () => {
       if (el) return el;
       await frame();
     }
-    throw Error("Missing " + label);
+    throw Error(
+      "Missing " +
+        label +
+        " (" +
+        (get('dialog[open] [role="status"]')?.textContent ?? "no status") +
+        ")",
+    );
   }
   const click = async (text) => {
     (await wait(() => button(text), text)).click();
@@ -28,9 +34,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     await wait(() => get('progress[aria-label="更新下载进度"]')?.value === 50, "progress");
     await click("取消下载");
     await click("下载更新");
+    await wait(() => button("取消下载"), "second download");
     await invoke("simulate", { phase: "failed" });
     await click("重试下载");
+    await wait(() => button("取消下载"), "retry started");
     await invoke("simulate", { phase: "ready" });
+    await wait(() => button("退出时安装"), "download finished");
+    await new Promise((r) => setTimeout(r, 500));
     await click("退出时安装");
     await click("取消退出时安装");
     await wait(() => button("立即重启更新"), "restart");

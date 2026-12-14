@@ -199,6 +199,7 @@ pub async fn check_updates(
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Progress {
+    revision: u64,
     phase: Phase,
     version: String,
     bytes: usize,
@@ -223,9 +224,13 @@ pub struct Transfer {
     progress: Progress,
     package: Option<Package>,
     generation: u64,
+    revision: u64,
 }
 impl Transfer {
-    fn publish(&self, app: &AppHandle) {
+    fn publish(&mut self, app: &AppHandle) {
+        // IPC replies and broadcast events can be delivered out of order.
+        self.revision += 1;
+        self.progress.revision = self.revision;
         let _ = app.emit("update-progress", &self.progress);
     }
     fn protected(&self) -> bool {

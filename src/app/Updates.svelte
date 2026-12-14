@@ -66,7 +66,7 @@
     }
   }
   function update(next: Progress) {
-    if (!next) return;
+    if (!next || next.revision < progress.revision) return;
     if (notifyWhenReady && (next.phase === "ready" || next.phase === "failed")) {
       notifyWhenReady = false;
       reminder = !manual;

@@ -64,26 +64,41 @@ fn update_settings() -> Value {
     json!({"automatic":false,"background":false,"checked":0,"skipped":""})
 }
 #[tauri::command]
-fn update_action(action: String, state: State<Mutex<Value>>) -> Value {
-    let mut s = lock(&state);
-    match action.as_str() {
-        "download" => {
-            s["phase"] = json!("downloading");
-            s["bytes"] = json!(50);
-            s["total"] = json!(100);
+async fn update_action(app: AppHandle, action: String) -> Value {
+    let state = app.state::<Mutex<Value>>();
+    let (data, slow) = {
+        let mut s = lock(&state);
+        let slow = action == "download" && s["phase"] == "failed";
+        match action.as_str() {
+            "download" => {
+                s["phase"] = json!("downloading");
+                s["bytes"] = json!(50);
+                s["total"] = json!(100);
+            }
+            "cancel" => s["phase"] = json!("available"),
+            "schedule" => s["onExit"] = json!(true),
+            "unschedule" => s["onExit"] = json!(false),
+            _ => return s.clone(),
         }
-        "cancel" => s["phase"] = json!("available"),
-        "schedule" => s["onExit"] = json!(true),
-        "unschedule" => s["onExit"] = json!(false),
-        _ => {}
+        s["revision"] = json!(s["revision"].as_u64().unwrap_or(0) + 1);
+        (s.clone(), slow)
+    };
+    app.emit("update-progress", &data).unwrap();
+    if slow {
+        tauri::async_runtime::spawn_blocking(|| {
+            std::thread::sleep(std::time::Duration::from_millis(300))
+        })
+        .await
+        .unwrap();
     }
-    s.clone()
+    data
 }
 #[tauri::command]
 fn simulate(app: AppHandle, window: WebviewWindow, phase: String, state: State<Mutex<Value>>) {
-    let data = json!({"phase":phase,"version":"9.9.9","bytes":0,"total":null,"onExit":false});
-    *lock(&state) = data.clone();
-    app.emit("update-progress", data).unwrap();
+    let mut s = lock(&state);
+    let revision = s["revision"].as_u64().unwrap_or(0) + 1;
+    *s = json!({"revision":revision,"phase":phase,"version":"9.9.9","bytes":0,"total":null,"onExit":false});
+    app.emit("update-progress", &*s).unwrap();
     if phase == "available" {
         workspace::send(&app, window.label(), json!({"type":"updateSettings"}))
     }
@@ -135,7 +150,9 @@ fn main() {
     tauri::Builder::default()
         .manage(Workspace::default())
         .manage(update_session::Barrier::default())
-        .manage(Mutex::new(json!({"version":"","phase":"idle"})))
+        .manage(Mutex::new(
+            json!({"version":"","phase":"idle","revision":0}),
+        ))
         .invoke_handler(tauri::generate_handler![
             mail,
             preferences,
