@@ -33,6 +33,44 @@ describe("diagram design and safety", () => {
     expect(d.nodes[0]).toMatchObject({ key: "AA", label: "湖岸", x: 20, y: 50, width: 160 });
     expect(d.edges).toEqual([{ from: "AA", to: "B_test", path: "M180,70L330,70" }]);
   });
+
+  it("keeps connector labels opaque, centered and protected from the hover path", () => {
+    const svg = sample();
+    svg.classList.add("flowchart");
+    svg.innerHTML +=
+      '<g class="edgeLabel" transform="translate(120,60)"><g class="label" data-id="L_AA_B_test_0"><rect class="background" x="-10" y="-11" width="20" height="22" /><text>是</text></g></g>';
+    const d = normalize(svg, { theme: themes[0], style: "soft" });
+    expect(d.labels).toEqual([{ x: 106, y: 49, width: 28, height: 22 }]);
+    const rect = svg.querySelector<SVGRectElement>(".background")!;
+    expect(rect.style.opacity).toBe("1");
+    expect(rect.style.fill).not.toBe("transparent");
+    expect(rect.getAttribute("rx")).toBe("10");
+  });
+  it("centers decision hit targets on the diamond and respects author colors", () => {
+    const svg = sample();
+    svg.classList.add("flowchart");
+    svg.innerHTML +=
+      '<g class="node" data-id="C" transform="translate(500,80)"><polygon class="label-container" points="50,0 100,-50 50,-100 0,-50" transform="translate(-50,50)"/><text>分支</text></g><g class="node" data-id="D"><rect class="label-container" style="fill:#ffcc99" width="110" height="54"/></g>';
+    const d = normalize(svg, { theme: themes[0], style: "soft" });
+    expect(d.nodes[2]).toMatchObject({ x: 450, y: 30, width: 100, height: 100, diamond: true });
+    expect(svg.querySelector('[data-id="C"] rect')?.getAttribute("transform")).toBe("rotate(45)");
+    expect(svg.querySelector<SVGRectElement>('[data-id="D"] rect')?.style.fill).toBe(
+      "rgb(255, 204, 153)",
+    );
+  });
+  it("keeps sequence lifelines inside the view and assigns the sender color", () => {
+    const svg = sample();
+    svg.setAttribute("aria-roledescription", "sequence");
+    svg.innerHTML =
+      '<line class="actor-line" name="A" x2="80" y1="65" y2="2000"/><g data-id="A"><rect name="A" class="actor actor-top" x="5" y="0" width="150" height="65"/><text>用户</text></g><text class="messageText">查询</text><line data-et="message" data-from="A" marker-end="url(#test-arrowhead)" x1="81" x2="246" y1="130" y2="130"/>';
+    normalize(svg, { theme: themes[0], style: "soft" });
+    expect(Number(svg.querySelector(".actor-line")?.getAttribute("y2"))).toBeLessThan(280);
+    expect(svg.querySelector("line[data-et]")?.getAttribute("marker-end")).toBe(
+      "url(#mp-signal-0)",
+    );
+    expect(svg.querySelector("rect.actor-top")?.getAttribute("rx")).toBe("16");
+    expect(svg.querySelector("rect.actor-bottom")).toBeNull();
+  });
   it("preserves the SVG viewBox and applies each export background", async () => {
     const options = { theme: themes[1], style: "soft" as const };
     const drawing = normalize(sample(), options);

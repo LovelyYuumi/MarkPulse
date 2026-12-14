@@ -145,9 +145,16 @@
     }
     let active = true;
 
+    // Keep the layout of visited diagrams, but only refresh ones near the viewport.
+    const visibility = new WeakMap<Element, (value: boolean) => void>();
     const observer = new IntersectionObserver(
       (entries) => {
         for (const { target, isIntersecting } of entries) {
+          const update = visibility.get(target);
+          if (update) {
+            update(isIntersecting);
+            continue;
+          }
           if (!isIntersecting) continue;
           observer.unobserve(target);
           if (!active || !target.isConnected) continue;
@@ -162,10 +169,18 @@
                 if (!active || !fence.isConnected) return;
                 fence.className = "diagram-host";
                 fence.replaceChildren();
+                let nearby = $state(true);
+                visibility.set(fence, (value) => {
+                  nearby = value;
+                });
+                observer.observe(fence);
                 mounted.push(
                   mount(Diagram, {
                     target: fence,
                     props: {
+                      get nearby() {
+                        return nearby;
+                      },
                       source,
                       tab,
                       line: Number(fence.dataset.sourceLine),

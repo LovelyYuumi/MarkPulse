@@ -24,8 +24,15 @@ fn documents() -> Value {
 
 #[tauri::command]
 fn mail() -> Value {
-    let text = std::fs::read_to_string(std::env::args_os().nth(1).unwrap()).unwrap();
-    let mut text = text;
+    let mut text = if std::env::args().nth(1).as_deref() == Some("--diagram-perf") {
+        let mut doc = String::from("# Performance\n\n");
+        for i in 0..36 {
+            doc.push_str(&format!("## Journey {i}\n\n```mermaid\nflowchart LR\n A[起点 {i}] --> B[海风] --> C{{换乘}}\n C -->|是| D[湖水] --> E[绿地] --> F[终点]\n C -->|否| H[古镇] --> G[公园] --> F\n```\n\n"));
+        }
+        doc
+    } else {
+        std::fs::read_to_string(std::env::args_os().nth(1).unwrap()).unwrap()
+    };
     if std::env::args().nth(2).as_deref() == Some("--diagrams") {
         text.push_str("\n\n```mermaid\nflowchart TD\nA[Unclosed\n```\n\n![Logo](mark.png)\n");
     }
@@ -130,7 +137,9 @@ fn main() {
                 .inner_size(1050., 760.)
                 .title("MarkPulse · Performance")
                 .initialization_script(
-                    if std::env::args().nth(2).as_deref() == Some("--diagrams") {
+                    if std::env::args().nth(1).as_deref() == Some("--diagram-perf") {
+                        include_str!("diagram_perf.js")
+                    } else if std::env::args().nth(2).as_deref() == Some("--diagrams") {
                         include_str!("diagram_smoke.js")
                     } else {
                         include_str!("reader_bench.js")

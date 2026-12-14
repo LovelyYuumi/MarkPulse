@@ -14,12 +14,14 @@ A desktop Markdown reader and source editor for macOS and Windows. Open a file, 
 
 ## Diagram reading in v0.1.4
 
+![Route diagram exported by MarkPulse](docs/images/flowchart.png)
+
 Try the [sample document](tests/fixtures/diagrams.md). Hover or focus a diagram to switch between image and source, collapse, copy, or edit at its source line. The outline includes a diagram index. Errors keep the original code visible with a location hint.
 
 - Click a chart, local image or equation to open the viewer. Drag to pan, double-click to toggle fit and original size, and zoom with pinch, Cmd/Ctrl + wheel or + / − / 0. Drag the minimap when zoomed in. Press Escape to return.
 - Hover over a flowchart node to see direct connections. Use Cmd/Ctrl+F to search recognized nodes by name or ID, then Enter or Shift+Enter to navigate. Use a separate chart snapshot window to compare edits. Snapshots remain unchanged and close with the last document window.
 - Copy a PNG or the Mermaid source depending on the active view. The output menu offers SVG code, PNG and SVG files, 1×/2×/3× PNG resolution and theme, white or transparent backgrounds. Default output is 2× with the theme background. Use SVG for images above 16 megapixels or 8,192 pixels per side.
-- Choose Soft or Technical in Settings for theme-aware rendering. Original keeps neutral Mermaid styling on a white sheet. HTML exports embed static diagrams and PDF uses a light palette.
+- Choose Soft or Technical in Settings for theme-aware rendering. Soft distinguishes flowchart endpoints and common decision branches. It colors sequence messages by sender and adds role icons to short participant labels. Original keeps neutral Mermaid styling on a white sheet. HTML exports embed static diagrams and PDF uses a light palette.
 - Diagrams allow up to 40,000 characters and 500 edges. External resources, configuration directives and click scripts are disabled. Static SVG illustrations within the document folder are limited to 4 MiB. HTML labels, references and animated content may be simplified during sanitization.
 
 ## Recent reading and updates

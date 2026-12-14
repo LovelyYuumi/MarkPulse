@@ -1,7 +1,9 @@
+import { modern, mix, styleLabels } from "./skin";
 import { themeById, type Theme, type ChartStyle } from "../../themes/catalog";
 
 export type Options = { theme: Theme; style: ChartStyle };
 export type Box = {
+  diamond?: boolean;
   key: string;
   label: string;
   x: number;
@@ -16,6 +18,7 @@ export type Drawing = {
   height: number;
   nodes: Box[];
   edges: Edge[];
+  labels: Pick<Box, "x" | "y" | "width" | "height">[];
   viewBox: string;
   paper: string;
   url: string;
@@ -55,12 +58,6 @@ export function failure(e: unknown, fence: number) {
     : detail.split("\n")[0].slice(0, 140);
   return { line: fence + line, reason };
 }
-function mix(a: string, b: string, t: number) {
-  const channels = [1, 3, 5].map((i) =>
-    Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t),
-  );
-  return "#" + channels.map((v) => v.toString(16).padStart(2, "0")).join("");
-}
 function offset(el: Element) {
   let x = 0,
     y = 0;
@@ -88,6 +85,32 @@ function hitbox(g: Element, i: number): Box | undefined {
     g.id.replace(/^(?:mpgraph\d+-)?flowchart-(.+)-\d+$/, "$1") ||
     String(i);
   const label = g.textContent?.trim().replace(/\s+/g, " ") || key;
+
+  if (shape.tagName === "polygon") {
+    const points = shape.getAttribute("points")?.trim().split(/[ ,]+/).map(Number);
+    if (points?.length === 8 && points.every(Number.isFinite)) {
+      const [x1, y1, x2, y2, x3, y3, x4, y4] = points;
+      const size = x2 - x4;
+      if (
+        x1 === x3 &&
+        y2 === y4 &&
+        size > 0 &&
+        Math.abs(y1 - y3 - size) < 0.01 &&
+        Math.abs(x1 - (x2 + x4) / 2) < 0.01 &&
+        Math.abs(y2 - (y1 + y3) / 2) < 0.01
+      ) {
+        return {
+          key,
+          label,
+          x: origin.x + x4,
+          y: origin.y + y3,
+          width: size,
+          height: size,
+          diamond: true,
+        };
+      }
+    }
+  }
   return { key, label, x, y, width, height };
 }
 function interactive(root: SVGSVGElement) {
@@ -150,6 +173,28 @@ function accentNodes(root: SVGSVGElement, options: Options) {
     );
   }
 }
+function edgeLabels(root: SVGSVGElement, paper: string, options: Options) {
+  const labels = [];
+  for (const rect of root.querySelectorAll<SVGRectElement>(".edgeLabel rect.background")) {
+    const width = Number(rect.getAttribute("width"));
+    const height = Number(rect.getAttribute("height"));
+    if (!(width > 0 && height > 0)) continue;
+    // Mermaid's translucent background lets the connector run through the text.
+    rect.style.setProperty("fill", paper, "important");
+    rect.style.setProperty("opacity", "1", "important");
+    rect.style.setProperty("fill-opacity", "1", "important");
+    rect.style.setProperty("stroke", "none", "important");
+    if (options.style === "soft") styleLabels(rect, options.theme);
+    const origin = offset(rect);
+    labels.push({
+      x: origin.x + Number(rect.getAttribute("x")),
+      y: origin.y + Number(rect.getAttribute("y")),
+      width: Number(rect.getAttribute("width")),
+      height,
+    });
+  }
+  return labels;
+}
 export function normalize(root: SVGSVGElement, options: Options): Drawing {
   const viewBox = root.getAttribute("viewBox") ?? "";
   const values = viewBox.trim().split(/[ ,]+/).map(Number);
@@ -172,14 +217,19 @@ export function normalize(root: SVGSVGElement, options: Options): Drawing {
   root.style.maxWidth = "none";
   root.style.background = "transparent";
   accentNodes(root, options);
+  const paper = options.style === "original" ? "#ffffff" : options.theme.paper;
+  const labels = edgeLabels(root, paper, options);
+  const layout = interactive(root);
+  if (options.style === "soft") modern(root, options.theme, layout.nodes, layout.edges);
   const svg = new XMLSerializer().serializeToString(root);
   return {
     svg,
     width,
     height,
     viewBox,
-    ...interactive(root),
-    paper: options.style === "original" ? "#ffffff" : options.theme.paper,
+    ...layout,
+    paper,
+    labels,
     url: svgUrl(svg),
   };
 }
@@ -200,7 +250,19 @@ async function renderGraph(source: string, options: Options) {
   const border = mix(paper, accent, technical ? 0.9 : 0.43);
   const line = mix(paper, ink, technical ? 0.86 : 0.6);
   // Keep participant names in SVG text. The isolated image deliberately strips foreignObject.
-  const sequence = { useMaxWidth: true, textPlacement: "tspan" };
+  const sequence = {
+    ...(style === "soft"
+      ? {
+          mirrorActors: false,
+          actorMargin: 84,
+          messageMargin: 46,
+          diagramMarginX: 20,
+          diagramMarginY: 44,
+        }
+      : {}),
+    useMaxWidth: true,
+    textPlacement: "tspan",
+  };
   mermaid.initialize({
     startOnLoad: false,
     securityLevel: "strict",
@@ -218,7 +280,7 @@ async function renderGraph(source: string, options: Options) {
           nodeSpacing: technical ? 36 : 28,
           rankSpacing: technical ? 55 : 49,
           padding: 15,
-          curve: technical ? "stepAfter" : "linear",
+          curve: technical ? "stepAfter" : "basis",
         },
     ...(original
       ? {}
@@ -277,10 +339,20 @@ async function renderGraph(source: string, options: Options) {
 }
 // Mermaid configuration is process-global within a WebView. Serialize initialize and render.
 let queue = Promise.resolve();
+let lastRender = -Infinity;
 export function draw(source: string, options: Options, valid: () => boolean = () => true) {
-  const task = queue.then(() => {
+  const task = queue.then(async () => {
     if (!valid()) throw Error("已取消");
-    return renderGraph(source, options);
+    // A chain of resolved promises can otherwise starve input and paint for an entire batch.
+    if (performance.now() - lastRender < 8) {
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      if (!valid()) throw Error("已取消");
+    }
+    try {
+      return await renderGraph(source, options);
+    } finally {
+      lastRender = performance.now();
+    }
   });
   queue = task.then(
     () => {},
@@ -320,7 +392,15 @@ export async function forExport(graph: Graph, background: Background) {
 export async function png(chart: Drawing, factor: number) {
   const { width, height } = sizing(chart, factor);
   const img = new Image();
-  img.src = chart.url;
+  // Align fractional SVG bounds to the integer pixel grid without a transparent hairline.
+  img.src = svgUrl(
+    chart.svg.replace(
+      /<svg\b[^>]*>/,
+      (tag) =>
+        tag.replace(/\s+preserveAspectRatio="[^"]*"/, "").slice(0, -1) +
+        ' preserveAspectRatio="none">',
+    ),
+  );
   await img.decode();
   const canvas = document.createElement("canvas");
   canvas.width = width;

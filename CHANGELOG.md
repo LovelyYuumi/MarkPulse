@@ -5,6 +5,7 @@
 - Added theme-aware Mermaid styling, per-chart source and collapse controls, diagram navigation and line-aware error recovery.
 - Added pan, zoom, minimap, node search, direct flowchart relations and independent snapshot windows. The viewer also handles local images and formulas.
 - Added PNG clipboard output, SVG copying, image export and static diagram rendering for HTML/PDF.
+- Distinguished flowchart branches and sequence senders. Refresh nearby diagrams first when switching themes.
 - Added a bundled WebView diagram check for macOS and Windows.
 
 ## 0.1.3 · 2026-12-14

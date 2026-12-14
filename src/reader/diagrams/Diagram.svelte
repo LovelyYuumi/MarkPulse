@@ -8,6 +8,7 @@
   import type { Tab } from "../../documents/tab.svelte";
 
   let {
+    nearby,
     source,
     line,
     title,
@@ -16,6 +17,7 @@
     edit,
     cache,
   }: {
+    nearby: boolean;
     source: string;
     line: number;
     title: string;
@@ -35,10 +37,19 @@
     else tab.chartStates.delete(line);
   }
   $effect(() => {
+    if (collapsed || (!nearby && !viewing)) return;
     const config = options;
+    const previous = untrack(() => graph);
+    if (
+      previous &&
+      previous.source === source &&
+      previous.options.theme.id === config.theme.id &&
+      previous.options.style === config.style
+    )
+      return;
     const key = JSON.stringify([config.theme.id, config.style, source]);
     const cached = cache.get(key);
-    if (collapsed) return;
+
     let live = true;
     function install(drawing: Drawing) {
       if (!live) return;
@@ -61,7 +72,7 @@
                 error = failure(e, line);
               }
             }),
-        untrack(() => graph) ? 110 : 0,
+        previous ? 85 : 0,
       );
       return () => {
         live = false;
