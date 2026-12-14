@@ -26,6 +26,8 @@
     Minimize2,
   } from "lucide-svelte";
   import { mac, win, mod, subscribe, confirmClose, type Mail } from "../bridge/native";
+  import Updates from "./Updates.svelte";
+  import { emptyHistory, readPercent, type Recent } from "../documents/recent";
   import RecentFiles from "./Recent.svelte";
   import { attachTips } from "./tips";
   import {
@@ -35,7 +37,6 @@
     selectedRange,
     lineAt,
     sourceAnchor,
-    type Recent,
     type OpenFile,
   } from "../documents/navigation";
   import { Tab } from "../documents/tab.svelte";
@@ -69,7 +70,7 @@
   let timeout: ReturnType<typeof setTimeout>;
   const bindings = commandList(mac);
   let files = $state.raw<OpenFile[]>([]);
-  let historyData = $state<Recent>({ enabled: true, items: [] });
+  let historyData = $state.raw<Recent>(emptyHistory);
   let back = $state<number[]>([]);
   let focusMode = $state(false),
     headerVisible = $state(false);
@@ -136,6 +137,10 @@
     if (tab === active && el && !tab.isPdf) {
       tab.readTop = el.scrollTop;
       tab.readLine = tab.canSplit && el.scrollTop > 0 ? lineAt(el) : 1;
+    }
+    if (tab === active && !tab.isPdf) {
+      const viewport = el ?? tab.view?.scrollDOM;
+      if (viewport) tab.percent = readPercent(viewport);
     }
     return position(tab);
   }
@@ -265,6 +270,7 @@
         : menuTarget?.isPdf
           ? [
               "openFile",
+              "recent",
               "reopen",
               "find",
               "thumbnails",
@@ -276,14 +282,26 @@
               "copyPath",
               "focusMode",
               "palette",
+              "updates",
               "settings",
             ]
           : !menuTarget
-            ? ["draft", "window", "openFile", "reopen", "palette", "shortcuts", "settings"]
+            ? [
+                "draft",
+                "window",
+                "openFile",
+                "recent",
+                "reopen",
+                "palette",
+                "shortcuts",
+                "updates",
+                "settings",
+              ]
             : [
                 "draft",
                 "window",
                 "openFile",
+                "recent",
                 "reopen",
                 "save",
                 "saveAs",
@@ -300,6 +318,7 @@
                 "focusMode",
                 "palette",
                 "shortcuts",
+                "updates",
                 "settings",
               ],
   );
@@ -446,12 +465,16 @@
     timeout = setTimeout(() => (notice = ""), 7000);
   }
 
-  function select(id: number) {
+  function select(id: number, touch = true) {
+    if (touch && historyData.enabled && tabs.some((t) => t.id === id && t.path && !t.moving))
+      invoke("visit_tab", { key: id }).catch(report);
     if (current !== id) {
       if (active) {
         if (active.query) lastSearch = active.query;
         active.seek = undefined;
-        capture(active);
+        const position = capture(active);
+        if (active.path && historyData.enabled && !active.moving)
+          invoke("remember_view", { key: active.id, position }).catch(() => {});
         active.pdfFind = false;
       }
       find = null;
@@ -466,7 +489,7 @@
   function add(tab: Tab) {
     if (tab.pinned) tabs.splice(tabs.filter((t) => t.pinned).length, 0, tab);
     else tabs.push(tab);
-    select(tab.id);
+    select(tab.id, false);
   }
   function remove(tab: Tab) {
     const index = tabs.indexOf(tab);
@@ -688,15 +711,25 @@
   async function run(action: string, tab = active) {
     menu = undefined;
     if (closing || renaming) return;
-    if (action === "history") {
-      try {
-        await invoke("change_recents", { enabled: !historyData.enabled });
-      } catch (e) {
-        report(e);
+    if (action === "recent") {
+      if (panel === "recent") {
+        dismiss();
+        return;
       }
+      if (tab?.path && !tab.moving)
+        await invoke("remember_view", { key: tab.id, position: capture(tab) }).catch(report);
+      panel = "recent";
+      invoke<Recent>("recents")
+        .then((next) => {
+          if (next) historyData = next;
+        })
+        .catch(report);
       return;
     }
-
+    if (action === "updates" || action === "updateSettings") {
+      panel = action;
+      return;
+    }
     if (tab?.isPdf && pdfOnly.includes(action)) {
       if (action === "rotateLeft" || action === "rotateRight")
         tab.rotation = (tab.rotation + (action === "rotateRight" ? 90 : 270)) % 360;
@@ -1077,6 +1110,7 @@
     document.addEventListener("scroll", activity, true);
     const subs = [
       listen<Recent>("recent-changed", (e) => (historyData = e.payload)),
+      listen("system-history-error", () => report("系统最近文件菜单更新失败。应用内历史仍可用。")),
       listen("history-error", () => report("无法写入最近记录，请检查配置目录权限。")),
       listen("documents-changed", () => refreshFiles().catch(report)),
       subscribe(receive, report),
@@ -1366,7 +1400,7 @@
         >
         <button onclick={() => run("draft")}><PenLine size={17} />新建文档<kbd>{mod}N</kbd></button>
       </div>
-      <RecentFiles data={historyData} {report} />
+      <RecentFiles data={historyData} show={() => run("recent")} />
     </div>
   {/if}
   {#if progress != null && active && !active.isPdf && !active.editing && !active.split}<div
@@ -1413,7 +1447,15 @@
     {/each}
   </div>
 {/if}
-{#if panel}
+<Updates
+  manual={panel === "updates" || panel === "updateSettings"}
+  checkNow={panel === "updates"}
+  close={dismiss}
+  blocked={!!panel || !!menu || !!renaming || focusMode || !!notice || closing}
+/>
+{#if panel === "recent"}
+  <RecentFiles data={historyData} full show={() => run("recent")} close={dismiss} />
+{:else if panel && panel !== "updates" && panel !== "updateSettings"}
   {#key panel}
     <Panel
       {entries}

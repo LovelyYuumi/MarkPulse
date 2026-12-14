@@ -15,6 +15,8 @@ type Link = {
 export type Mail =
   | {
       type:
+        | "recent"
+        | "updates"
         | "read"
         | "edit"
         | "split"

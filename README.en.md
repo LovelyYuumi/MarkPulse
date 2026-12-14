@@ -6,13 +6,22 @@
 
 A desktop Markdown reader and source editor for macOS and Windows. Open a file, read it, press **⌘E** or **Ctrl+E** to edit, then save it in place. Your files stay in their original folders.
 
-[**Download v0.1.2**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.2) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**Download v0.1.3**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.3) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![A bilingual note in Aurora Glass](docs/images/aurora.png)
 
 [Install](#installation) · [Shortcuts](#keyboard) · [Themes](#themes-and-windows) · [Build](#local-development)
 
-## Reading in v0.1.2
+## Recent reading and updates in v0.1.3
+
+- Press **Cmd+Shift+H / Ctrl+Shift+H** to search by name, path or type. Use the arrow keys and Enter to resume. Home shows up to six files with pins first, progress for long documents and page counts for PDFs.
+- The list groups files by local date. Relocate missing files using the file picker. File pins are independent of tab pins.
+- Keep up to 100 unpinned paths plus unlimited pins. Select a 7, 30 or 90 day retention period in history settings to prune old entries immediately. Pause to keep the list without recording visits or progress. Clearing preserves pins unless explicitly included. Removing entries leaves files intact.
+- System integration is opt-in. It shares up to six paths with the macOS Dock or Windows Jump List, subject to system settings. Pausing or disabling integration withdraws the app list. The OS manages its own file history.
+- Update checks are enabled by default and run after startup, at most once per 24 hours after a successful check. Only the official GitHub release endpoint is queried. File names, document contents and search terms stay on your device. Review the release, defer the reminder or skip a version. Download and installation are manual.
+- Use Settings to turn off automatic checks or restore a skipped reminder. Check manually from the file menu, tray or command palette. Offline reading and editing remain available.
+
+## Reading and editing
 
 - Switch from a search hit or selection to source to edit at its end when the mapping is exact. Each tab keeps its own search. Escape restores the previous position for unconfirmed searches.
 - Duplicate names show their parent directories. Search files across windows in the command palette. Drag to reorder, middle-click to close or right-click to pin. Bulk close skips pinned tabs.
@@ -46,13 +55,13 @@ Requires macOS 13 or later on Apple Silicon or Intel, or Windows x64 with WebVie
 
 ### Option 1 · One command (recommended)
 
-**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.2 bash`.
+**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.3 bash`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | bash
 ```
 
-**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.2'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
+**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.3'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
 
 ```powershell
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
@@ -62,12 +71,12 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 
 Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Assets** and download the installer and SHA256SUMS.
 
-- **Mac** · Choose `MarkPulse-v0.1.2-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.2-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
-- **Windows** · Choose `MarkPulse-v0.1.2-windows-x64-setup.exe` or `MarkPulse-v0.1.2-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
+- **Mac** · Choose `MarkPulse-v0.1.3-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.3-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
+- **Windows** · Choose `MarkPulse-v0.1.3-windows-x64-setup.exe` or `MarkPulse-v0.1.3-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
 
 ### Uninstall and data
 
-Save your files and quit. Move MarkPulse.app from Applications or ~/Applications to Trash, or use Windows Settings → Apps → Installed apps → MarkPulse → Uninstall. Your documents stay where you saved them. Preferences are stored in settings.json inside the configuration directory. By default, recent.json in that directory stores the last five paths and reading positions. Clear individual items or all entries on the home screen. Turning off recent files in Settings clears the list. Neither document text nor search terms are saved there. After backing up, you may remove the app-specific directories if present.
+Save your files and quit. Move MarkPulse.app from Applications or ~/Applications to Trash, or use Windows Settings → Apps → Installed apps → MarkPulse → Uninstall. Your documents stay where you saved them. Preferences are stored in settings.json inside the configuration directory. The same directory holds `recent.json` for paths, visit times, pins, reading positions and retention settings, and `updates.json` for the update preference, last successful check and skipped version. Neither document text nor search terms are saved there. After backing up, you may remove the app-specific directories if present.
 
 | OS | Configuration | WebView and cache |
 | --- | --- | --- |
@@ -96,6 +105,7 @@ Open [the sample document](tests/fixtures/first.md). Use `pnpm tauri build --bun
 | Read / edit | ⌘E | Ctrl+E |
 | Save / Save As | ⌘S / ⇧⌘S | Ctrl+S / Ctrl+Shift+S |
 | Rename / reveal file | F2 / ⇧⌘R | F2 / Ctrl+Shift+R |
+| Recent reading | ⇧⌘H | Ctrl+Shift+H |
 | All tabs / Focus mode / Back | ⇧⌘A / ⇧⌘F / ⌘[ | Ctrl+Shift+A / Ctrl+Shift+F / Ctrl+[ |
 | Export HTML / PDF | ⇧⌘E / ⌥⌘P | Ctrl+Shift+E / Ctrl+Alt+P |
 | Move tab to window | ⇧⌘D | Ctrl+Shift+D |

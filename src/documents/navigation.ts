@@ -9,6 +9,8 @@ export interface Position {
   line?: number;
   top?: number;
   page?: number;
+  pages?: number;
+  percent?: number;
   offset?: number;
   zoom?: number;
   rotation?: number;
@@ -16,11 +18,6 @@ export interface Position {
   sidebar?: boolean;
   bookmarks?: boolean;
 }
-export interface Recent {
-  enabled: boolean;
-  items: { path: string; position?: Position }[];
-}
-
 export function names(files: OpenFile[]) {
   const parts = files.map((f) => f.path?.split(/[\\/]/) ?? [f.name ?? ""]);
   const result = new Map<number, string>();
@@ -47,6 +44,7 @@ export function position(tab: Tab): Position {
   if (tab.isPdf)
     return {
       page: tab.pdfPage,
+      pages: tab.pdfCount || tab.knownPages,
       zoom: tab.pdfZoom,
       rotation: tab.rotation,
       layout: tab.layout,
@@ -55,11 +53,13 @@ export function position(tab: Tab): Position {
       bookmarks: tab.bookmarks,
     };
   if (tab.view && (tab.format.kind === "markdown" || tab.format.kind === "csv"))
-    return { line: sourceLine(tab.view) };
-  return { top: tab.readTop, line: tab.readLine };
+    return { line: sourceLine(tab.view), percent: tab.percent };
+  return { top: tab.readTop, line: tab.readLine, percent: tab.percent };
 }
 export function restore(tab: Tab, pos?: Position) {
   if (!pos) return;
+  tab.percent = pos.percent ?? undefined;
+  tab.knownPages = pos.pages ?? 0;
   if (tab.isPdf) {
     tab.pdfPage = Math.max(1, pos.page || 1);
     tab.pdfZoom = pos.zoom ?? 0;

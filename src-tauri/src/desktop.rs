@@ -103,6 +103,8 @@ pub fn setup(app: &AppHandle) -> Result<()> {
         .text("mp-draft", "新建文档")
         .text("mp-openFile", "打开文件…")
         .text("mp-window", "新建窗口")
+        .text("mp-recent", "最近阅读…")
+        .text("mp-updates", "检查更新…")
         .text("mp-settings", "设置…")
         .separator()
         .text("mp-quit", "退出 MarkPulse")

@@ -9,6 +9,8 @@ mod monitor;
 mod operations;
 mod pdf;
 mod pdf_input;
+mod system_recent;
+mod updates;
 mod workspace;
 
 use files::Result;
@@ -235,7 +237,7 @@ fn close_tab(
         let mut closed = lock(&state.closed);
         let stack = closed.entry(window.label().to_string()).or_default();
         library::remember(window.app_handle(), &path, position.clone());
-        stack.push(library::Visit { path, position });
+        stack.push(library::Visit::new(path, position));
         if stack.len() > 30 {
             stack.remove(0);
         }
@@ -369,6 +371,7 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     use tauri::menu::{MenuBuilder, MenuItem, SubmenuBuilder};
     let main = SubmenuBuilder::new(app, "MarkPulse")
         .about(None)
+        .text("updates", "检查更新…")
         .separator()
         .hide()
         .hide_others()
@@ -395,6 +398,13 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
     }
     file = file
         .separator()
+        .item(&MenuItem::with_id(
+            app,
+            "recent",
+            "最近阅读…",
+            true,
+            Some("Cmd+Shift+H"),
+        )?)
         .text("rename", "重命名…")
         .text("reveal", "在 Finder 中显示")
         .text("copyPath", "复制文件路径")
@@ -454,6 +464,8 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
 }
 
 fn main() {
+    #[cfg(windows)]
+    system_recent::set_id();
     pdf::install(tauri::Builder::default())
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             route(app, None, arguments(args.into_iter(), Path::new(&cwd)));
@@ -473,6 +485,10 @@ fn main() {
             library::documents,
             library::focus_document,
             library::recents,
+            updates::check_updates,
+            updates::update_settings,
+            library::visit_tab,
+            library::missing_recents,
             library::open_recent,
             library::remember_view,
             library::change_recents,
@@ -502,6 +518,7 @@ fn main() {
         ])
         .setup(|app| {
             library::init(app.handle());
+            updates::init(app.handle());
             #[cfg(target_os = "macos")]
             menu(app)?;
             monitor::start(app.handle());

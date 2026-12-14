@@ -378,6 +378,7 @@
       if (disposed) return;
       pdf = doc;
       originals = Array.from({ length: doc.numPages }, () => size);
+      tab.knownPages = doc.numPages;
       tab.pdfCount = doc.numPages;
       await tick();
       if (disposed) return;

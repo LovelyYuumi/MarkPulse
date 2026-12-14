@@ -361,12 +361,17 @@
           <div class="row">向下 / 向上滚动（设置中开启）<kbd>J / K</kbd></div>
         </div>
       {:else}
+        <div class="line">
+          版本更新<button class="plain" onclick={() => choose("updateSettings")}
+            >检查更新与设置…</button
+          >
+        </div>
         <h3>阅读</h3>
         <div class="line">
-          最近打开 · 仅此设备
+          最近阅读 · 仅此设备
           <div class="options">
-            <button class:on={historyEnabled} onclick={() => run("history")}
-              >{historyEnabled ? "已开启 · 点击关闭并清除" : "已关闭 · 点击开启"}</button
+            <button class:on={historyEnabled} onclick={() => choose("recent")}
+              >{historyEnabled ? "记录中 · 管理…" : "已暂停 · 管理…"}</button
             >
           </div>
         </div>

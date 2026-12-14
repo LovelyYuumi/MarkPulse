@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3 · 2026-12-14
+
+- Added searchable, date-grouped history with file pins, progress, PDF page counts and relocation. Open it with Cmd/Ctrl+Shift+H.
+- Migrated the previous recent list. Added pause, retention periods, explicit clearing and optional Dock or Jump List entries.
+- Added daily stable-release checks, manual checks and version-specific reminders. Installation stays under user control.
+
 ## 0.1.2 · 2026-12-14
 
 - Align the source caret to reading selections and search hits, keep queries per tab and follow the active heading.

@@ -44,6 +44,8 @@ export class Tab {
   pendingCursor?: Anchor;
   seek?: Anchor;
   readLine = 1;
+  percent?: number;
+  knownPages = 0;
   pinned = $state(false);
   justSaved = $state(false);
   query = $state("");

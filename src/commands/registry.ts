@@ -19,6 +19,8 @@ export function commandList(mac: boolean) {
     ["html", "导出 HTML…", "Mod+Shift+E", "export html"],
     ["pdf", "导出 PDF…", "Mod+Alt+P", "export pdf"],
     ["close", "关闭标签", "Mod+W", "close tab"],
+    ["recent", "最近阅读", "Mod+Shift+H", "recent history 历史 固定文件"],
+    ["updates", "检查更新…", "", "updates version 版本"],
     ["reopen", "恢复最近关闭的文件", "Mod+Shift+T", "reopen"],
     ["detach", "移至独立新窗口", "Mod+Shift+D", "detach"],
     ["next", "下一个标签", "Control+Tab", "next"],

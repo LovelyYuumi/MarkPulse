@@ -32,7 +32,7 @@ vi.mock("@tauri-apps/api/event", () => ({
   },
 }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ message: native.message }));
-vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
+vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn(async () => {}) }));
 const key = (code: string, key: string, other: KeyboardEventInit = {}) =>
   window.dispatchEvent(
     new KeyboardEvent("keydown", {
@@ -625,5 +625,92 @@ describe("reading workflows", () => {
       relative: "路线 1.md",
       anchor: "出发",
     });
+  });
+});
+
+describe("recent reading and update dialogs", () => {
+  const recent = {
+    enabled: true,
+    days: 0,
+    system: false,
+    items: Array.from({ length: 8 }, (_, i) => ({
+      path: "/book/" + i + ".md",
+      accessed: 1700000000 - i,
+      pinned: i === 7,
+      position: { percent: 47 },
+    })),
+  };
+  async function home() {
+    native.invoke.mockImplementation(async (cmd) => {
+      if (cmd === "mail" || cmd === "documents") return [];
+      if (cmd === "recents") return recent;
+      if (cmd === "missing_recents") return ["/book/1.md"];
+      if (cmd === "preferences") return {};
+      if (cmd === "open_recent") return true;
+      if (cmd === "check_updates") return "99.2.3";
+    });
+    app = mount(App, { target: document.body });
+    await vi.waitFor(() => expect(document.querySelectorAll(".home .record")).toHaveLength(6));
+  }
+  it("opens a searchable history panel and routes keyboard navigation", async () => {
+    await home();
+    key("KeyH", "H", { shiftKey: true });
+    await tick();
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="搜索最近阅读"]')!;
+    expect(document.querySelectorAll("dialog .record")).toHaveLength(8);
+    expect(document.activeElement).toBe(input);
+    for (const key of ["ArrowDown", "Enter"])
+      input.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+    await vi.waitFor(() =>
+      expect(native.invoke).toHaveBeenCalledWith("open_recent", {
+        path: "/book/0.md",
+        locate: false,
+      }),
+    );
+  });
+  it("keeps pin and removal commands separate, and offers relocation for missing files", async () => {
+    await home();
+    click("固定 0.md");
+    expect(native.invoke).toHaveBeenCalledWith("change_recents", {
+      change: { action: "pin", path: "/book/0.md", value: true },
+    });
+    await vi.waitFor(() => expect(document.querySelector(".lost")).toBeTruthy());
+    document.querySelector<HTMLButtonElement>(".missing .open-row")!.click();
+    expect(native.invoke).toHaveBeenCalledWith("open_recent", { path: "/book/1.md", locate: true });
+    expect(native.invoke.mock.calls.some(([, args]) => args?.change?.action === "remove")).toBe(
+      false,
+    );
+  });
+  it("checks in the background after startup, offers an opt-out for one version and does not download", async () => {
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    vi.useFakeTimers();
+    try {
+      await home();
+      expect(native.invoke.mock.calls.some(([cmd]) => cmd === "check_updates")).toBe(false);
+      await vi.advanceTimersByTimeAsync(6600);
+      expect(document.querySelector(".reminder")?.textContent).toContain("v99.2.3");
+      document.querySelector<HTMLButtonElement>(".reminder .controls button")!.click();
+      await tick();
+      expect(native.invoke).toHaveBeenCalledWith("update_settings", { skip: "99.2.3" });
+      expect((await import("@tauri-apps/plugin-opener")).openUrl).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("shows the public version on manual check and uses only the release URL", async () => {
+    await home();
+    click("文件菜单");
+    await tick();
+    Array.from(document.querySelectorAll<HTMLButtonElement>(".menu button"))
+      .find((b) => b.textContent?.includes("检查更新"))!
+      .click();
+    await vi.waitFor(() =>
+      expect(document.querySelector("dialog")?.textContent).toContain("v99.2.3"),
+    );
+    document.querySelector<HTMLButtonElement>("dialog .primary")!.click();
+    expect((await import("@tauri-apps/plugin-opener")).openUrl).toHaveBeenCalledWith(
+      "https://github.com/LovelyYuumi/MarkPulse/releases/tag/v99.2.3",
+    );
   });
 });

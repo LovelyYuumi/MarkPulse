@@ -1,6 +1,6 @@
 [package]
 name = "markpulse"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2021"
 license = "MIT"
 description = "A file-first Markdown reader and editor"
@@ -22,6 +22,9 @@ tempfile = "3"
 sha2 = "0.10"
 dunce = "1"
 same-file = "1"
+semver = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 
 [profile.release]
 strip = true
@@ -32,10 +35,10 @@ opt-level = "s"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSArray", "NSString", "NSURL"] }
-objc2-app-kit = { version = "0.3", default-features = false, features = ["NSOpenPanel", "NSPopUpButton", "NSSavePanel", "NSApplication", "NSView", "NSControl", "NSButton"] }
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSDocumentController", "NSOpenPanel", "NSPopUpButton", "NSSavePanel", "NSApplication", "NSView", "NSControl", "NSButton"] }
 libc = "0.2"
 objc2-web-kit = { version = "0.3", default-features = false, features = ["WKWebView", "objc2-app-kit"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = {version = "0.62", features= ["Win32_Storage_FileSystem"] }
+windows = {version = "0.62", features= ["Win32_Storage_FileSystem", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_Storage_EnhancedStorage"] }
 webview2-com = "0.39"
