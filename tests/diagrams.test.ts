@@ -34,6 +34,29 @@ describe("diagram design and safety", () => {
     expect(d.edges).toEqual([{ from: "AA", to: "B_test", path: "M180,70L330,70" }]);
   });
 
+  it.each(["soft", "technical"] as const)(
+    "uses open reversible %s arrows and preserves explicit styles",
+    (style) => {
+      const svg = sample();
+      svg.classList.add("flowchart");
+      const link = svg.querySelector<SVGPathElement>(".flowchart-link")!;
+      link.classList.add("edge-thickness-normal");
+      link.setAttribute("marker-start", "url(#test-pointStart)");
+      link.setAttribute("marker-end", "url(#test-pointEnd)");
+      const custom = link.cloneNode() as SVGPathElement;
+      custom.style.stroke = "red";
+      custom.style.strokeWidth = "4";
+      svg.append(custom);
+      normalize(svg, { style, theme: themes[0] });
+      const marker = svg.querySelector(link.getAttribute("marker-end")!.slice(4, -1))!;
+      expect(link.getAttribute("marker-start")).toBe(link.getAttribute("marker-end"));
+      expect(marker.getAttribute("orient")).toBe("auto-start-reverse");
+      expect(marker.querySelector<SVGPathElement>("path")?.style.fill).toBe("none");
+      expect(link.style.strokeWidth).toBe(style === "soft" ? "1.1" : "1.25");
+      expect(custom.style.strokeWidth).toBe("4");
+      expect(custom.getAttribute("marker-start")).toBe("url(#test-pointStart)");
+    },
+  );
   it("keeps connector labels opaque, centered and protected from the hover path", () => {
     const svg = sample();
     svg.classList.add("flowchart");

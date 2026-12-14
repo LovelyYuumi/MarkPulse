@@ -56,18 +56,43 @@ function arrow(defs: SVGDefsElement, id: string, color: string) {
   const m = element(defs, "marker", {
     id,
     viewBox: "0 0 12 12",
-    refX: 8,
+    refX: 9,
     refY: 6,
     markerUnits: "userSpaceOnUse",
     markerWidth: 12,
     markerHeight: 12,
-    orient: "auto",
+    orient: "auto-start-reverse",
   });
   const p = element(m, "path", {
-    d: "M1 1 Q1 0 2 0.6 L11 5.25 Q12.5 6 11 6.75 L2 11.4 Q1 12 1 11 L3 6 Z",
+    d: "M5 2.5 L9 6 L5 9.5 M6 6 H9",
   });
-  paint(p, { fill: color, stroke: "none" });
+  paint(p, {
+    fill: "none",
+    stroke: color,
+    "stroke-width": "1.2",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+    "stroke-dasharray": "none",
+  });
   return "url(#" + id + ")";
+}
+
+function pointArrows(link: SVGPathElement, value: string) {
+  if (link.getAttribute("marker-start")?.endsWith("-pointStart)"))
+    link.setAttribute("marker-start", value);
+  if (link.getAttribute("marker-end")?.endsWith("-pointEnd)"))
+    link.setAttribute("marker-end", value);
+}
+export function technicalArrows(root: SVGSVGElement, theme: Theme) {
+  const lines = root.querySelectorAll<SVGPathElement>("path.flowchart-link.edge-thickness-normal");
+  if (!lines.length) return;
+  const color = mix(theme.paper, theme.ink, 0.74);
+  const marker = arrow(element(root, "defs", {}), "mp-technical", color);
+  for (const line of lines) {
+    if (line.style.stroke) continue;
+    paint(line, { stroke: color, "stroke-width": "1.25" });
+    pointArrows(line, marker);
+  }
 }
 const glyphs = {
   user: "M16 20v-1a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v1 M10 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M16 4a4 4 0 0 1 0 7 M19 14q3 1 3 6",
@@ -135,7 +160,7 @@ function sequence(root: SVGSVGElement, defs: SVGDefsElement, colors: Hue[], them
     const c = colors[ids.get(line.getAttribute("name")) ?? 0];
     paint(line, {
       stroke: c.border,
-      "stroke-width": "2",
+      "stroke-width": "1.2",
       "stroke-dasharray": "4 5",
       "stroke-linecap": "round",
     });
@@ -143,27 +168,29 @@ function sequence(root: SVGSVGElement, defs: SVGDefsElement, colors: Hue[], them
       y = line.getAttribute("y2");
     if (x && y && Number(y) > bottom && bottom > Number(line.getAttribute("y1"))) {
       line.setAttribute("y2", String(bottom));
-      const cap = element(line.parentElement!, "circle", { cx: x, cy: bottom, r: 4 });
-      paint(cap, { fill: theme.paper, stroke: c.line, "stroke-width": "2.5" });
+      const cap = element(line.parentElement!, "circle", { cx: x, cy: bottom, r: 3 });
+      paint(cap, { fill: theme.paper, stroke: c.line, "stroke-width": "1.35" });
     }
   }
   for (const line of root.querySelectorAll<SVGLineElement>("line[data-et=message]")) {
     const i = ids.get(line.getAttribute("data-from")) ?? 0;
     const c = colors[i];
-    paint(line, { stroke: c.line, "stroke-width": "2", "stroke-linecap": "round" });
+    paint(line, { stroke: c.line, "stroke-width": "1.25", "stroke-linecap": "round" });
     if (line.classList.contains("messageLine1")) paint(line, { "stroke-dasharray": "5 6" });
     const label = line.previousElementSibling;
     if (label?.classList.contains("messageText"))
       paint(label as SVGElement, { fill: c.ink, "font-weight": "500" });
+    if (line.getAttribute("marker-start")?.endsWith("-arrowhead)"))
+      line.setAttribute("marker-start", arrows[i]);
     if (line.getAttribute("marker-end")?.endsWith("-arrowhead)"))
       line.setAttribute("marker-end", arrows[i]);
     if (line.hasAttribute("marker-start")) continue;
     const dot = element(line.parentElement!, "circle", {
       cx: line.getAttribute("x1")!,
       cy: line.getAttribute("y1")!,
-      r: 4.5,
+      r: 3,
     });
-    paint(dot, { fill: c.line, stroke: theme.paper, "stroke-width": "1.5" });
+    paint(dot, { fill: theme.paper, stroke: c.line, "stroke-width": "1.25" });
   }
 }
 
@@ -180,7 +207,7 @@ function flow(
   const start = gradient(defs, "mp-start", colors[0]),
     end = gradient(defs, "mp-end", colors[1]);
   const incoming = new Map<string, number>();
-  const lineColor = mix(theme.paper, mix(theme.ink, colors[0].line, 0.35), 0.65);
+  const lineColor = mix(theme.paper, mix(theme.ink, colors[0].line, 0.1), 0.64);
   const markers = [lineColor, colors[1].line, colors[2].line, colors[3].line].map((c, i) =>
     arrow(defs, "mp-edge-" + i, c),
   );
@@ -197,11 +224,10 @@ function flow(
     if (link.style.stroke || !link.classList.contains("edge-thickness-normal")) continue;
     paint(link, {
       stroke: i ? colors[i].line : lineColor,
-      "stroke-width": "1.8",
+      "stroke-width": "1.1",
       "stroke-linecap": "round",
     });
-    if (link.getAttribute("marker-end")?.endsWith("-pointEnd)"))
-      link.setAttribute("marker-end", markers[i]);
+    pointArrows(link, markers[i]);
   }
   const keys = new Map(nodes.map((n) => [n.key, n]));
   for (const group of root.querySelectorAll<SVGGElement>("g.node")) {

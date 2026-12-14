@@ -37,7 +37,7 @@
             d={edge.path}
             fill="none"
             stroke="var(--accent)"
-            stroke-width="2.5"
+            stroke-width="1.8"
             opacity=".85"
             pointer-events="none"
           />{/each}

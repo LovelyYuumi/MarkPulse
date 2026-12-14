@@ -1,5 +1,5 @@
 import { route } from "./route";
-import { modern, mix, styleLabels } from "./skin";
+import { modern, mix, styleLabels, technicalArrows } from "./skin";
 import { themeById, type Theme, type ChartStyle } from "../../themes/catalog";
 
 export type Options = { theme: Theme; style: ChartStyle };
@@ -227,6 +227,7 @@ export function normalize(root: SVGSVGElement, options: Options): Drawing {
   const labels = edgeLabels(root, paper, options);
   const layout = interactive(root);
   if (options.style === "soft") modern(root, options.theme, layout.nodes, layout.edges);
+  if (options.style === "technical") technicalArrows(root, options.theme);
   const svg = new XMLSerializer().serializeToString(root);
   return {
     svg,
@@ -318,8 +319,8 @@ async function renderGraph(source: string, options: Options) {
             clusterBorder: border,
           },
           themeCSS:
-            ".flowchart-link {stroke-width:" +
-            (technical ? "1.8" : "1.35") +
+            ".flowchart-link.edge-thickness-normal {stroke-width:" +
+            (technical ? "1.25" : "1.1") +
             "px} .edgeLabel {font-size:14px}",
         }),
   });
