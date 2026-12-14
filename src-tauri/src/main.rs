@@ -13,6 +13,8 @@ mod operations;
 mod pdf;
 mod pdf_input;
 mod system_recent;
+mod update_package;
+mod update_session;
 mod updates;
 mod workspace;
 
@@ -522,6 +524,7 @@ fn main() {
                 .build(),
         )
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             mail,
@@ -529,6 +532,9 @@ fn main() {
             library::focus_document,
             library::recents,
             updates::check_updates,
+            updates::update_action,
+            updates::install_update,
+            update_session::update_response,
             updates::update_settings,
             library::visit_tab,
             library::missing_recents,
@@ -577,6 +583,7 @@ fn main() {
             create(app.handle(), &name)?;
             let mut args = std::mem::take(&mut *lock(&app.state::<Workspace>().startup));
             args.extend(arguments(std::env::args(), &std::env::current_dir()?));
+            update_session::restore(app.handle(), &name, &mut args);
             if !args.is_empty() {
                 route(app.handle(), Some(name), args);
             }
@@ -662,7 +669,13 @@ fn main() {
                     focus(app, &name);
                 }
             }
-            RunEvent::ExitRequested { api, .. } => {
+            RunEvent::ExitRequested { api, code, .. } => {
+                if updates::installing(app) {
+                    if code.is_none() {
+                        api.prevent_exit();
+                    }
+                    return;
+                }
                 if let Some(name) = last(app) {
                     api.prevent_exit();
                     send(app, &name, json!({"type":"quit"}));

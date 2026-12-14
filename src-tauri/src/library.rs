@@ -173,6 +173,9 @@ pub enum Change {
     Clear { include_pinned: bool },
 }
 type History = Mutex<Recent>;
+pub fn history_enabled(app: &AppHandle) -> bool {
+    lock(&app.state::<History>()).enabled
+}
 fn config(app: &AppHandle) -> Result<PathBuf> {
     app.path()
         .app_config_dir()

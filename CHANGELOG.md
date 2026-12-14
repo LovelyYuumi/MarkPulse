@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5 · 2026-12-14
+
+- Download stable updates in the background, verify the signed version and platform, retry or cancel a download and schedule installation.
+- Check every document window before upgrading and restore saved file tabs and positions when reading history is enabled.
+- Sign macOS archives and both Windows installer formats and verify them during CI. Users upgrading from 0.1.4 or earlier must install this release manually.
+
 ## 0.1.4 · 2026-12-14
 
 - Added theme-aware Mermaid styling, per-chart source and collapse controls, diagram navigation and line-aware error recovery.

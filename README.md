@@ -6,7 +6,7 @@
 
 为 macOS 与 Windows 设计的 Markdown 阅读与源码编辑器。双击文件先读正文，按 **⌘E** 或 **Ctrl+E** 进入源码。文档留在原来的目录中，无需建库或导入。
 
-[**v0.1.4 下载**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.4) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**v0.1.5 下载**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.5) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![MarkPulse 极光流体主题中的中英文笔记](docs/images/aurora.png)
 
@@ -31,8 +31,17 @@
 - 历史按本地日期分组。文件失效后可点「重新定位」，选择移动后的文件。固定阅读记录和固定窗口标签相互独立。
 - 默认保留最近 100 份未固定文件，固定项不占名额。在历史面板右上角设置 7、30 或 90 天的清理期限。更改立即生效。暂停时保留旧列表并停止更新进度。清空默认保留固定项，可勾选一起清除。移除记录不会删除实际文件。
 - 系统入口默认关闭。在历史设置里开启后，最多 6 个路径交给 macOS Dock 或 Windows 任务栏跳转列表，显示受系统策略控制。暂停或关闭后撤回 MarkPulse 提供的列表。操作系统自身的文件访问记录由系统管理。
-- **自动检查更新默认开启**。进入应用后延迟检查，成功后间隔 24 小时再查。只向 GitHub 查询最新正式版，不发送文档路径、内容或搜索词。发现新版可选「查看更新」「稍后提醒」或「跳过此版本」。查看更新打开官方发布页，需自行下载并安装。
-- 在「设置 → 版本更新」可关闭自动检查或恢复跳过的提醒。文件菜单、托盘和命令面板均可手动检查。离线时正常读写。
+### 应用内更新（v0.1.5 起）
+
+使用 v0.1.4 或更早版本时，请先按下方说明手动升级一次。此后可在「设置 → 版本更新」分别控制每天检查和后台下载，默认均开启。检查与下载只访问官方发布资源，不上传文档路径和内容。
+
+1. 发现新版后应用下载匹配的更新包，显示进度，核验签名、版本及平台。可取消、重试、跳过版本，或打开发行说明手动下载。
+2. 验证通过后选择「立即重启更新」或「退出时安装」。后者仅本次运行有效，隐藏到托盘不会安装。系统可能要求确认权限。未选择安装时，退出会丢弃内存中的更新包。
+3. 如果任何窗口有未保存的改动、外部冲突或正在处理文件，安装会暂停。请先处理文档，再重新选择安装时间。
+4. 开启最近阅读时，下次启动会重新打开文件并恢复视图。已删除、不可读取或超过 16 MiB 的文本需手动处理。暂停最近阅读时不保存恢复路径。
+
+手动安装请选 DMG、EXE 或 MSI。发布页的 .app.tar.gz、.sig 和 latest.json 由应用使用。更新包签名与操作系统的发行证书和公证是独立的。
+
 
 ## 阅读与编辑
 
@@ -90,7 +99,7 @@ curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/
 需要指定版本时，把变量传给管道右侧的 Bash。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | VERSION=v0.1.4 bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | VERSION=v0.1.5 bash
 ```
 
 **Windows x64** · 打开 PowerShell，运行以下命令并按安装向导操作。安装完成后从开始菜单打开 MarkPulse。
@@ -102,7 +111,7 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 可选的版本与静默模式可以独立使用。下面的示例安装指定版本，向 NSIS 传入 [静默参数 /S](https://nsis.sourceforge.io/Docs/Chapter3.html)。去掉第一行使用最新版，去掉第二行显示安装向导。
 
 ```powershell
-$env:VERSION = 'v0.1.4'
+$env:VERSION = 'v0.1.5'
 $env:SILENT = '1'
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
 Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
@@ -116,12 +125,12 @@ Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
 
 | 设备 | 安装包名称示例 |
 | --- | --- |
-| Mac · Apple 菜单 → 关于本机 → 芯片为 Apple M 系列 | `MarkPulse-v0.1.4-macos-aarch64.dmg` |
-| Mac · 处理器为 Intel | `MarkPulse-v0.1.4-macos-x64.dmg` |
-| Windows x64 · 安装向导 | `MarkPulse-v0.1.4-windows-x64-setup.exe` |
-| Windows x64 · MSI 安装包 | `MarkPulse-v0.1.4-windows-x64.msi` |
+| Mac · Apple 菜单 → 关于本机 → 芯片为 Apple M 系列 | `MarkPulse-v0.1.5-macos-aarch64.dmg` |
+| Mac · 处理器为 Intel | `MarkPulse-v0.1.5-macos-x64.dmg` |
+| Windows x64 · 安装向导 | `MarkPulse-v0.1.5-windows-x64-setup.exe` |
+| Windows x64 · MSI 安装包 | `MarkPulse-v0.1.5-windows-x64.msi` |
 
-**macOS** · 在终端执行 `shasum -a 256 MarkPulse-v0.1.4-macos-aarch64.dmg`，按实际文件名替换。双击 DMG，将 MarkPulse.app 拖入「应用程序」，推出磁盘映像后再启动。
+**macOS** · 在终端执行 `shasum -a 256 MarkPulse-v0.1.5-macos-aarch64.dmg`，按实际文件名替换。双击 DMG，将 MarkPulse.app 拖入「应用程序」，推出磁盘映像后再启动。
 
 如果只因未签名或未公证而无法打开，优先按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中确认来源。仅在已验证文件、信任该版本并了解清除隔离标记的影响时，才可对这个应用执行以下命令。装在个人目录时把路径改为 `"$HOME/Applications/MarkPulse.app"`。若系统报告恶意软件或文件损坏，请停止安装。
 
@@ -129,7 +138,7 @@ Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
 xattr -cr /Applications/MarkPulse.app
 ```
 
-**Windows** · 在 PowerShell 执行 `Get-FileHash .\MarkPulse-v0.1.4-windows-x64-setup.exe -Algorithm SHA256`，按实际文件名替换。双击 EXE 或 MSI，二选一即可。若出现 [SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) 提醒，点击「更多信息」核对文件与发布者。只有在确认为信誉不足提示、来源及校验均可信且设备策略允许时才选择「仍要运行」。若报告威胁或组织策略禁止运行，请停止，不要关闭系统防护。
+**Windows** · 在 PowerShell 执行 `Get-FileHash .\MarkPulse-v0.1.5-windows-x64-setup.exe -Algorithm SHA256`，按实际文件名替换。双击 EXE 或 MSI，二选一即可。若出现 [SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) 提醒，点击「更多信息」核对文件与发布者。只有在确认为信誉不足提示、来源及校验均可信且设备策略允许时才选择「仍要运行」。若报告威胁或组织策略禁止运行，请停止，不要关闭系统防护。
 
 ### 默认打开方式
 
@@ -139,7 +148,7 @@ macOS 在 Finder 中选中一份 Markdown 文件，打开「显示简介 → 打
 
 先保存文档并退出。macOS 将 `/Applications/MarkPulse.app` 或 `~/Applications/MarkPulse.app` 移到废纸篓。Windows 在「设置 → 应用 → 已安装的应用」找到 MarkPulse，选择「卸载」。
 
-原文档始终保留在你选择的目录。偏好更改写入应用配置目录下的 settings.json，不包含文档正文。同目录的 `recent.json` 保存路径、访问时间、固定状态、阅读位置和历史设置。`updates.json` 保存自动检查开关、最近成功检查时间和跳过的版本号。查找词只存于会话内。下表列出配置目录和可能由系统 WebView 创建的数据目录。它们可能不存在。若需彻底清理，请先核对并备份其中的内容，仅移除属于 MarkPulse 的目录，不要删除原文档或同级 `assets/`。
+原文档始终保留在你选择的目录。偏好更改写入应用配置目录下的 settings.json，不包含文档正文。更新时临时生成的 `update-session.json` 记录文件路径、窗口及阅读位置，下次启动读取后删除。同目录的 `recent.json` 保存路径、访问时间、固定状态、阅读位置和历史设置。`updates.json` 保存自动检查开关、最近成功检查时间和跳过的版本号。查找词只存于会话内。下表列出配置目录和可能由系统 WebView 创建的数据目录。它们可能不存在。若需彻底清理，请先核对并备份其中的内容，仅移除属于 MarkPulse 的目录，不要删除原文档或同级 `assets/`。
 
 | 系统 | 应用配置 | WebView 数据与缓存 |
 | --- | --- | --- |

@@ -224,6 +224,15 @@ impl Books {
         }
         Ok((from, key))
     }
+    pub fn matches_window(&self, owner: &str, ids: impl Iterator<Item = u64>) -> bool {
+        let expected: std::collections::HashSet<_> = self
+            .docs
+            .iter()
+            .filter(|(_, d)| d.owner == owner)
+            .map(|(id, _)| *id)
+            .collect();
+        self.transfers.is_empty() && expected == ids.collect()
+    }
     pub fn remove_window(&mut self, label: &str) {
         self.docs.retain(|_, doc| doc.owner != label);
         self.transfers.retain(|_, key| self.docs.contains_key(key));
@@ -251,6 +260,17 @@ pub fn focus(app: &AppHandle, label: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn update_guard_rejects_missing_or_moved_tabs() {
+        let mut books = Books::default();
+        let first = books.draft("a");
+        let second = books.draft("b");
+        assert!(books.matches_window("a", [first].into_iter()));
+        assert!(!books.matches_window("a", std::iter::empty()));
+        assert!(!books.matches_window("a", [second].into_iter()));
+        books.begin("a", first, "c").unwrap();
+        assert!(!books.matches_window("a", [first].into_iter()));
+    }
     #[test]
     fn rename_preserves_identity_and_baseline() {
         let dir = tempfile::tempdir().unwrap();

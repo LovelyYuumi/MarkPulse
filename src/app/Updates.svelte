@@ -3,46 +3,98 @@
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
   import { openUrl } from "@tauri-apps/plugin-opener";
-  import { ArrowUpCircle, ExternalLink, X } from "lucide-svelte";
+  import { ArrowUpCircle, ExternalLink, ShieldCheck, Download, X } from "lucide-svelte";
   import { version } from "../../package.json";
+  import { detail, idle, percent, type Progress } from "./update";
   let {
     manual,
     checkNow,
     close,
     blocked,
-  }: { manual: boolean; checkNow: boolean; close: () => void; blocked: boolean } = $props();
+    remember,
+  }: {
+    manual: boolean;
+    checkNow: boolean;
+    close: () => void;
+    blocked: boolean;
+    remember: boolean;
+  } = $props();
   interface Settings {
     automatic: boolean;
+    background: boolean;
     checked: number;
     skipped: string;
   }
-  let settings = $state<Settings>({ automatic: true, checked: 0, skipped: "" });
-  let latest = $state(""),
-    error = $state(""),
+  let settings = $state<Settings>({ automatic: true, background: true, checked: 0, skipped: "" });
+  let progress = $state.raw<Progress>(idle);
+  let error = $state(""),
     checking = $state(false),
-    done = $state(false);
+    done = $state(false),
+    reminder = $state(false);
   let dialog = $state<HTMLDialogElement>();
   let started = false;
+  let notifyWhenReady = false;
+  const locked = $derived(["preparing", "installing"].includes(progress.phase));
+  const ready = $derived(progress.phase === "ready");
+  const loading = $derived(progress.phase === "downloading");
+  const latest = $derived(progress.version);
+  const status = $derived(
+    error ||
+      progress.error ||
+      (checking
+        ? "正在连接 GitHub…"
+        : latest
+          ? detail(progress)
+          : done
+            ? "已是最新正式版"
+            : settings.checked
+              ? "上次检查于 " + new Date(settings.checked * 1000).toLocaleString()
+              : "尚未检查"),
+  );
   function apply(next: Settings) {
     if (!next) return;
     settings = next;
-    if (!manual && (!next.automatic || latest === next.skipped)) latest = "";
+    if (!next.automatic || next.skipped === latest) reminder = false;
   }
-  async function configure(patch: { automatic?: boolean; skip?: string }) {
+  async function configure(patch: { automatic?: boolean; background?: boolean; skip?: string }) {
     error = "";
     try {
       apply(await invoke<Settings>("update_settings", patch));
-      return true;
+      if (patch.skip) dismiss();
     } catch (e) {
       error = String(e);
-      return false;
+    }
+  }
+  function update(next: Progress) {
+    if (!next) return;
+    if (notifyWhenReady && (next.phase === "ready" || next.phase === "failed")) {
+      notifyWhenReady = false;
+      reminder = !manual;
+    }
+    if (next.phase === "idle" || next.phase === "available") notifyWhenReady = false;
+    progress = next;
+    if (!next.version) reminder = false;
+  }
+  async function action(name: string) {
+    error = "";
+    try {
+      if (name === "now") await invoke("install_update", { mode: "now" });
+      else {
+        update(await invoke<Progress>("update_action", { action: name }));
+        if (name === "schedule" && !manual) dismiss();
+      }
+    } catch (e) {
+      error = String(e);
     }
   }
   async function check(explicit: boolean) {
     if (
       checking ||
+      loading ||
+      locked ||
+      ready ||
       (!explicit &&
-        (!settings.automatic || document.hidden || !document.hasFocus() || manual || latest))
+        (!settings.automatic || document.hidden || !document.hasFocus() || manual || reminder))
     )
       return;
     checking = true;
@@ -50,13 +102,8 @@
     done = false;
     try {
       const result = await invoke<string | null>("check_updates", { manual: explicit });
-      if (
-        result &&
-        /^\d+\.\d+\.\d+$/.test(result) &&
-        (explicit || (settings.automatic && settings.skipped !== result))
-      )
-        latest = result;
-      else if (explicit) latest = "";
+      update(await invoke<Progress>("update_action", { action: "status" }));
+      reminder = !!result && !manual && settings.automatic && settings.skipped !== result;
       done = explicit && manual;
     } catch (e) {
       if (explicit || manual) error = String(e);
@@ -65,18 +112,18 @@
     }
   }
   function dismiss() {
-    latest = "";
+    if (locked) return;
+    notifyWhenReady = loading;
+    reminder = false;
     error = "";
     done = false;
     if (manual) close();
   }
   function release() {
-    const url =
-      "https://github.com/LovelyYuumi/MarkPulse/releases/" + (latest ? "tag/v" + latest : "latest");
-    openUrl(url).catch(() => (error = "无法打开浏览器，请前往 MarkPulse 的 GitHub 发布页。"));
-  }
-  async function skip() {
-    if (await configure({ skip: latest })) dismiss();
+    const target = latest ? "tag/v" + latest : "latest";
+    openUrl("https://github.com/LovelyYuumi/MarkPulse/releases/" + target).catch(
+      () => (error = "无法打开浏览器，请前往 GitHub 发布页。"),
+    );
   }
   $effect(() => {
     if (manual && dialog && !dialog.open) {
@@ -86,9 +133,15 @@
     }
   });
   onMount(() => {
-    const off = listen<Settings>("update-settings", (e) => apply(e.payload));
-    invoke<Settings>("update_settings")
-      .then(apply)
+    const listeners = [
+      listen<Settings>("update-settings", (e) => apply(e.payload)),
+      listen<Progress>("update-progress", (e) => update(e.payload)),
+    ];
+    Promise.all(listeners)
+      .then(async () => {
+        apply(await invoke<Settings>("update_settings"));
+        update(await invoke<Progress>("update_action", { action: "status" }));
+      })
       .catch(() => {});
     const wake = () => {
       if (started) check(false);
@@ -103,17 +156,60 @@
       clearTimeout(delay);
       clearInterval(timer);
       window.removeEventListener("focus", wake);
-      off.then((fn) => fn());
+      listeners.forEach((off) => off.then((fn) => fn()));
     };
   });
 </script>
 
-{#snippet actions()}
-  <div class="controls">
-    <button onclick={skip}>跳过此版本</button><button onclick={dismiss}>稍后提醒</button>
-    <button class="primary" onclick={release}>查看更新<ExternalLink size={13} /></button>
+{#snippet summary()}
+  <div class="version">
+    {#if ready}<ShieldCheck size={22} />{:else}<ArrowUpCircle size={22} />{/if}
+    <div>
+      <strong>{latest ? "MarkPulse v" + latest : "MarkPulse"}</strong><small
+        >当前版本 v{version}</small
+      >
+    </div>
   </div>
+  <p role="status" class:problem={!!(error || progress.error)}>{status}</p>
+  {#if loading}<progress aria-label="更新下载进度" max="100" value={percent(progress)}
+    ></progress>{/if}
+  {#if ready}<p>
+      {remember
+        ? "更新前会检查所有窗口，重启后恢复文件标签与阅读位置。"
+        : "最近阅读已暂停，更新时不会保存文件路径或恢复标签页。"}
+    </p>{/if}
+  {#if latest && !locked}
+    <div class="controls">
+      {#if loading}
+        <button onclick={() => action("cancel")}>取消下载</button>
+        <button class="primary" onclick={dismiss}>后台继续</button>
+      {:else if ready}
+        <button onclick={() => action(progress.onExit ? "unschedule" : "schedule")}
+          >{progress.onExit ? "取消退出时安装" : "退出时安装"}</button
+        >
+        <button class="primary" onclick={() => action("now")}>立即重启更新</button>
+      {:else}
+        <button onclick={dismiss}>稍后提醒</button>
+        <button class="primary" onclick={() => action("download")}
+          ><Download size={14} />{progress.phase === "failed" ? "重试下载" : "下载更新"}</button
+        >
+      {/if}
+    </div>
+  {/if}
+  {#if !locked}
+    <div class="links">
+      <button onclick={release}
+        >{progress.error ? "手动下载" : "发行说明"}<ExternalLink size={12} /></button
+      >
+      {#if latest && !loading}<button onclick={() => configure({ skip: latest })}>跳过此版本</button
+        >{/if}
+      {#if !latest}<button class="primary" disabled={checking} onclick={() => check(true)}
+          >检查更新</button
+        >{/if}
+    </div>
+  {/if}
 {/snippet}
+
 {#if manual}
   <dialog
     bind:this={dialog}
@@ -128,59 +224,41 @@
   >
     <div class="content">
       <div class="title">
-        <ArrowUpCircle size={19} />版本更新<button
-          class="icon"
-          aria-label="关闭版本更新"
-          onclick={dismiss}><X size={16} /></button
+        版本更新<button disabled={locked} class="icon" aria-label="关闭版本更新" onclick={dismiss}
+          ><X size={16} /></button
         >
       </div>
-      <h2>MarkPulse <span>v{version}</span></h2>
-      <p role="status">
-        {checking
-          ? "正在连接 GitHub…"
-          : error
-            ? error
-            : latest
-              ? "发现新版本 v" + latest
-              : done
-                ? "已是最新正式版"
-                : settings.checked
-                  ? "上次检查于 " + new Date(settings.checked * 1000).toLocaleString()
-                  : "尚未检查"}
-      </p>
-      <label
-        ><input
-          type="checkbox"
-          checked={settings.automatic}
-          onchange={(e) => configure({ automatic: e.currentTarget.checked })}
-        />自动检查更新</label
-      >
-      <p>每天向 GitHub 查询一次最新正式版。仅提醒，不会自动安装。</p>
-      {#if settings.skipped}<button onclick={() => configure({ skip: "" })}
-          >恢复 v{settings.skipped} 的提醒</button
-        >{/if}
-      {#if latest}{@render actions()}{:else}
-        <div class="controls">
-          <button onclick={release}>发行说明<ExternalLink size={13} /></button><button
-            class="primary"
-            disabled={checking}
-            onclick={() => check(true)}>检查更新</button
-          >
-        </div>
-      {/if}
+      {@render summary()}
+      <div class="preferences">
+        <label
+          ><input
+            type="checkbox"
+            disabled={locked}
+            checked={settings.automatic}
+            onchange={(e) => configure({ automatic: e.currentTarget.checked })}
+          />每天自动检查正式版</label
+        >
+        <label
+          ><input
+            type="checkbox"
+            disabled={locked}
+            checked={settings.background}
+            onchange={(e) => configure({ background: e.currentTarget.checked })}
+          />发现新版后在后台下载</label
+        >
+        <p>下载后自动验证签名。由你选择安装时间，未保存的文档会暂停更新。</p>
+        {#if settings.skipped}<button onclick={() => configure({ skip: "" })}
+            >恢复 v{settings.skipped} 的提醒</button
+          >{/if}
+      </div>
     </div>
   </dialog>
-{:else if latest && !blocked}
-  <div class="reminder" role="status">
-    <div class="title">
-      <ArrowUpCircle size={19} />发现 MarkPulse v{latest}<button
-        class="icon"
-        aria-label="稍后提醒"
-        onclick={dismiss}><X size={15} /></button
-      >
-    </div>
-    <p>{error || "当前为 v" + version + "，可查看发行说明并下载安装包。"}</p>
-    {@render actions()}
+{:else if reminder && latest && !blocked}
+  <div class="reminder">
+    <button class="icon dismiss" disabled={locked} aria-label="稍后提醒" onclick={dismiss}
+      ><X size={15} /></button
+    >
+    {@render summary()}
   </div>
 {/if}
 
@@ -189,17 +267,19 @@
   .reminder {
     padding: 0;
     background: var(--paper);
-    border: 1px solid var(--edge);
     color: var(--ink);
+    border: 1px solid var(--edge);
     border-radius: 16px;
     box-shadow:
       0 12px 55px #09152c26,
-      0 2px 5px #0c1c2d18;
+      0 2px 5px #09152c18;
     font-size: 13px;
     outline: none;
   }
   dialog {
-    width: min(414px, 92vw);
+    width: min(410px, 92vw);
+    max-height: 92vh;
+    overflow: auto;
   }
   dialog::backdrop {
     background: #10192640;
@@ -213,55 +293,97 @@
     right: 18px;
     bottom: 18px;
     z-index: 11;
-    width: min(380px, 90vw);
+    width: min(365px, 90vw);
   }
   .title,
+  .version,
   .controls,
+  .links,
   label {
     display: flex;
     align-items: center;
     gap: 8px;
   }
+  .title,
+  .links {
+    justify-content: space-between;
+  }
   .title {
     font-size: 15px;
     font-weight: 600;
+    margin-bottom: 18px;
   }
-  .title :global(svg:first-child),
-  h2 span {
+  .version {
+    gap: 12px;
     color: var(--accent);
   }
-  .title .icon {
-    margin-left: auto;
+  .version strong {
+    font-size: 18px;
+    color: var(--ink);
   }
-  h2 {
-    font-size: 21px;
-    margin: 20px 0 4px;
+  small {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    margin-top: 3px;
   }
   p {
+    margin: 10px 0;
     color: var(--muted);
-    margin: 7px 0 12px;
-    line-height: 1.6;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+  }
+  .problem {
+    color: var(--ink);
+    font-weight: 500;
+  }
+  progress {
+    display: block;
+    width: 100%;
+    height: 6px;
+    accent-color: var(--accent);
+    margin: 10px 0;
+  }
+  .dismiss {
+    position: absolute;
+    right: 14px;
+    top: 14px;
+  }
+  .preferences {
+    margin-top: 14px;
+    padding-top: 5px;
+    border-top: 1px solid var(--edge);
   }
   label {
-    margin-top: 20px;
+    margin-top: 11px;
+    cursor: pointer;
   }
   input {
-    accent-color: var(--accent);
     margin: 0;
+    accent-color: var(--accent);
   }
   .controls {
     justify-content: flex-end;
-    margin-top: 17px;
-    gap: 3px;
+    flex-wrap: wrap;
+    margin-top: 15px;
   }
   button:not(.icon) {
     padding: 7px 10px;
-    gap: 6px;
-    border-radius: 7px;
+    border-radius: 8px;
+    font-size: 13px;
+    gap: 5px;
   }
-  .primary {
+  .links {
+    margin-top: 10px;
+  }
+  .links button:not(.primary) {
+    color: var(--muted);
+    padding-inline: 2px;
+    font-size: 12px;
+  }
+  button.primary {
     background: var(--accent);
     color: var(--paper);
-    margin-left: 4px;
+    font-weight: 550;
   }
 </style>

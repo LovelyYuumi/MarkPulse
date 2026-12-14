@@ -34,3 +34,9 @@ Run `src-tauri/target/release/examples/reader_bench --diagram-perf` after buildi
 See the [benchmark and platform coverage](docs/stage4-verification.md). Main builds retain a verified installer set for seven days. Tag the same commit after the three desktop jobs and manifest check succeed. If artifacts expire, rerun CI on the same main revision first. The Release workflow verifies the version and hashes again. Run **Test published installers** after publication to exercise the latest and pinned installers on fresh hosted machines.
 
 To audit an existing release while the package version still matches and CI artifacts are retained, run **Release** manually from main with the published tag as `verify_tag`. It resolves the tag commit, finds its successful main build, checks the manifest and compares each public file with the verified build. Only a version tag push can publish files.
+
+### Updater signing
+
+The public verification key lives in the updater configuration. Only the main branch packaging step uses the repository secret `MARKPULSE_UPDATER_KEY`. Keep the matching private key backed up outside the checkout, never print it and never send it to pull requests. Forks publishing their own apps need their own key pair, application identifier and release URLs. Local builds, pull requests and tests do not need signing credentials. Losing the private key requires a manual trust transition for installed clients.
+
+The signer binds the exact version and asset filename. CI runs the Tauri verifier on every package, checks tampering and tests installs in an isolated Mac bundle or disposable Windows runner. The manifest embeds signatures for darwin-aarch64, darwin-x86_64, windows-x86_64-nsis and windows-x86_64-msi. After publishing, run the update_smoke example with a platform and `--live` to verify that public download without installing it.

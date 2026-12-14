@@ -19,3 +19,7 @@ Thumbs.db
 *.mobileprovision
 *.tsbuildinfo
 artifacts/
+
+# Tauri update signing keys stay outside the checkout
+*.minisign.key
+/release-assets/

@@ -1,22 +1,17 @@
-## 图表阅读与分享
+## 在 MarkPulse 内完成更新
 
-「柔和现代」现在为流程图标记起点、终点和判断分支。时序图用角色图标、同色消息和方向箭头串起一轮对话。
+**从 v0.1.4 或更早版本升级时，请先手动安装一次 v0.1.5。** 在升级前保存文档并退出旧版。以后有新版本时，可在应用中下载并验证更新，选择立即重启或退出时安装。
 
-- 常见分层流程图使用细线和开口箭头，优先走水平和垂直连线，给跨层线路、标签和分组标题留出空间。复杂图仍可使用原布局。
-- 长文切换主题优先绘制屏幕附近的图表，减少连续绘图造成的停顿。
-- 鼠标移到图表上，可切换源码、折叠、复制图片或直接跳到源码编辑。支持图表目录和渲染错误行提示。
-- 单击放大查看，支持滚轮、捏合、拖动和缩略地图。悬停流程图节点查看直接关联，按 ⌘F / Ctrl+F 搜索可识别节点。可打开独立快照窗口对照修改。
-- 「更多图表操作」可保存 PNG 或 SVG、复制源码或 SVG 代码，支持 1×、2×、3× 图片和三种背景。
-- 设置新增柔和现代、专业工程和原始样式。普通图片、静态 SVG 和数学公式也可点击放大。
+- 自动检查和后台下载可以分别关闭。支持下载进度、取消、重试、跳过版本和手动下载。
+- 安装前检查所有文档窗口。请先处理未保存的改动和文件冲突。隐藏到托盘不会触发升级。
+- 开启最近阅读时可恢复文件标签和阅读位置。暂停记录时不会保存恢复路径。
 
-[查看时序图](https://github.com/LovelyYuumi/MarkPulse/blob/v0.1.4/docs/images/sequence.png) · [查看流程图](https://github.com/LovelyYuumi/MarkPulse/blob/v0.1.4/docs/images/flowchart.png) · [试读图表示例](https://github.com/LovelyYuumi/MarkPulse/blob/v0.1.4/tests/fixtures/diagrams.md) · v0.1.3 用户也可以通过应用菜单检查更新。
+## 选择安装包
 
-## 安装
+- Apple Silicon Mac 选 macos-aarch64.dmg，Intel Mac 选 macos-x64.dmg。
+- Windows x64 选 setup.exe 或 MSI，升级时沿用原安装类型。
+- .app.tar.gz、.sig、latest.json 供内置更新器使用。手动下载请核对 SHA256SUMS。
 
-支持 macOS 13 及以上版本与 Windows x64。请按设备选择安装包，并与同一版本的 SHA256SUMS 核对。当前安装包没有正式发行签名或 Apple 公证。升级前请保存文档并退出正在运行的应用。
+本次更新包带有 MarkPulse 的更新签名。安装包尚无操作系统发行证书及 Apple 公证。
 
-- Apple Silicon 请选择 macos-aarch64.dmg
-- Intel Mac 请选择 macos-x64.dmg
-- Windows x64 请选择 setup.exe 或 MSI，二选一
-
-[安装与卸载说明](https://github.com/LovelyYuumi/MarkPulse#安装) · [English](https://github.com/LovelyYuumi/MarkPulse/blob/main/README.en.md) · [反馈问题](https://github.com/LovelyYuumi/MarkPulse/issues/new/choose)
+[安装说明](https://github.com/LovelyYuumi/MarkPulse#安装) · [English](https://github.com/LovelyYuumi/MarkPulse/blob/main/README.en.md) · [反馈问题](https://github.com/LovelyYuumi/MarkPulse/issues/new/choose)

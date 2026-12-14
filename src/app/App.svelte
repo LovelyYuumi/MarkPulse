@@ -27,6 +27,7 @@
   } from "lucide-svelte";
   import { mac, win, mod, subscribe, confirmClose, type Mail } from "../bridge/native";
   import Updates from "./Updates.svelte";
+  import { blocker, sessionViews } from "./update";
   import { emptyHistory, readPercent, type Recent } from "../documents/recent";
   import RecentFiles from "./Recent.svelte";
   import { attachTips } from "./tips";
@@ -67,6 +68,38 @@
   let notice = $state("");
   let menu = $state<{ x: number; y: number; tab?: Tab; pdf?: boolean }>();
   let closing = $state(false);
+  let updateLock: number | undefined;
+  let changesInFlight = 0;
+  function unlockUpdate(token: number) {
+    if (updateLock !== token) return;
+    updateLock = undefined;
+    document.body.inert = false;
+  }
+  async function prepareUpdate(token: number) {
+    const tab = blocker(tabs);
+    const blocked = !!(tab || changesInFlight || renaming || exporting || closing || updateLock);
+    try {
+      if (blocked) {
+        if (tab && !tab.moving) select(tab.id, false);
+        if (panel === "updates" || panel === "updateSettings") dismiss();
+        report(
+          tab?.dirty
+            ? "请先保存「" + tab.name + "」，再安装更新。"
+            : "请先处理文件变更或等待操作完成。",
+        );
+      } else {
+        updateLock = token;
+        document.body.inert = true;
+      }
+      await invoke("update_response", {
+        token,
+        views: blocked ? null : sessionViews(tabs, current, capture),
+      });
+    } catch (e) {
+      unlockUpdate(token);
+      report(e);
+    }
+  }
   let timeout: ReturnType<typeof setTimeout>;
   const bindings = commandList(mac);
   let files = $state.raw<OpenFile[]>([]);
@@ -659,7 +692,19 @@
       if (!find) focusContent();
     });
   }
+  async function modifying(action: () => Promise<void>) {
+    if (updateLock) return;
+    changesInFlight++;
+    try {
+      await action();
+    } finally {
+      changesInFlight--;
+    }
+  }
   async function formatJson(tab: Tab) {
+    return modifying(() => formatBuffer(tab));
+  }
+  async function formatBuffer(tab: Tab) {
     const [{ prettyJson }, { replaceDocument }] = await Promise.all([
       import("../reader/json"),
       import("../editor/editor"),
@@ -671,6 +716,9 @@
     tab.view?.focus();
   }
   async function insert(tab: Tab, items: (File | number)[], position?: number) {
+    return modifying(() => insertImages(tab, items, position));
+  }
+  async function insertImages(tab: Tab, items: (File | number)[], position?: number) {
     if (!tab.view || tab.format.kind !== "markdown" || tab.moving) return;
     if (!tab.path && (!(await save(tab)) || tab.format.kind !== "markdown")) return;
     for (const item of items) {
@@ -715,7 +763,7 @@
   }
   async function run(action: string, tab = active) {
     menu = undefined;
-    if (closing || renaming) return;
+    if (closing || renaming || updateLock) return;
     if (action === "recent") {
       if (panel === "recent") {
         dismiss();
@@ -910,6 +958,8 @@
         case "close":
         case "quit":
         case "closeWindow":
+          if (action !== "close" && (await invoke<boolean>("install_update", { mode: action })))
+            return;
           closing = true;
           try {
             if (action === "close" && tab) await close(tab);
@@ -1138,6 +1188,8 @@
       .catch(report);
     document.addEventListener("scroll", activity, true);
     const subs = [
+      listen<number>("update-prepare", (e) => prepareUpdate(e.payload)),
+      listen<number>("update-unlock", (e) => unlockUpdate(e.payload)),
       listen<Recent>("recent-changed", (e) => (historyData = e.payload)),
       listen("system-history-error", () => report("系统最近文件菜单更新失败。应用内历史仍可用。")),
       listen("history-error", () => report("无法写入最近记录，请检查配置目录权限。")),
@@ -1482,6 +1534,7 @@
   </div>
 {/if}
 <Updates
+  remember={historyData.enabled}
   manual={panel === "updates" || panel === "updateSettings"}
   checkNow={panel === "updates"}
   close={dismiss}

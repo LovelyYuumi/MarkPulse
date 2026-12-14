@@ -641,13 +641,27 @@ describe("recent reading and update dialogs", () => {
     })),
   };
   async function home() {
+    let checked = false;
     native.invoke.mockImplementation(async (cmd) => {
+      if (cmd === "update_settings")
+        return { automatic: true, background: false, checked: 0, skipped: "" };
+      if (cmd === "update_action")
+        return {
+          phase: checked ? "available" : "idle",
+          version: checked ? "99.2.3" : "",
+          total: null,
+          bytes: 0,
+          onExit: false,
+        };
       if (cmd === "mail" || cmd === "documents") return [];
       if (cmd === "recents") return recent;
       if (cmd === "missing_recents") return ["/book/1.md"];
       if (cmd === "preferences") return {};
       if (cmd === "open_recent") return true;
-      if (cmd === "check_updates") return "99.2.3";
+      if (cmd === "check_updates") {
+        checked = true;
+        return "99.2.3";
+      }
     });
     app = mount(App, { target: document.body });
     await vi.waitFor(() => expect(document.querySelectorAll(".home .record")).toHaveLength(6));
@@ -681,7 +695,7 @@ describe("recent reading and update dialogs", () => {
       false,
     );
   });
-  it("checks in the background after startup, offers an opt-out for one version and does not download", async () => {
+  it("checks after startup and can skip a release when background downloads are disabled", async () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     vi.useFakeTimers();
@@ -690,7 +704,7 @@ describe("recent reading and update dialogs", () => {
       expect(native.invoke.mock.calls.some(([cmd]) => cmd === "check_updates")).toBe(false);
       await vi.advanceTimersByTimeAsync(6600);
       expect(document.querySelector(".reminder")?.textContent).toContain("v99.2.3");
-      document.querySelector<HTMLButtonElement>(".reminder .controls button")!.click();
+      document.querySelector<HTMLButtonElement>(".reminder .links button:last-child")!.click();
       await tick();
       expect(native.invoke).toHaveBeenCalledWith("update_settings", { skip: "99.2.3" });
       expect((await import("@tauri-apps/plugin-opener")).openUrl).not.toHaveBeenCalled();
@@ -708,7 +722,8 @@ describe("recent reading and update dialogs", () => {
     await vi.waitFor(() =>
       expect(document.querySelector("dialog")?.textContent).toContain("v99.2.3"),
     );
-    document.querySelector<HTMLButtonElement>("dialog .primary")!.click();
+    expect(document.querySelector("dialog .primary")?.textContent).toContain("下载更新");
+    document.querySelector<HTMLButtonElement>("dialog .links button")!.click();
     expect((await import("@tauri-apps/plugin-opener")).openUrl).toHaveBeenCalledWith(
       "https://github.com/LovelyYuumi/MarkPulse/releases/tag/v99.2.3",
     );

@@ -6,7 +6,7 @@
 
 A desktop Markdown reader and source editor for macOS and Windows. Open a file, read it, press **⌘E** or **Ctrl+E** to edit, then save it in place. Your files stay in their original folders.
 
-[**Download v0.1.4**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.4) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**Download v0.1.5**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.5) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![A bilingual note in Aurora Glass](docs/images/aurora.png)
 
@@ -30,8 +30,15 @@ Try the [sample document](tests/fixtures/diagrams.md). Hover or focus a diagram 
 - The list groups files by local date. Relocate missing files using the file picker. File pins are independent of tab pins.
 - Keep up to 100 unpinned paths plus unlimited pins. Select a 7, 30 or 90 day retention period in history settings to prune old entries immediately. Pause to keep the list without recording visits or progress. Clearing preserves pins unless explicitly included. Removing entries leaves files intact.
 - System integration is opt-in. It shares up to six paths with the macOS Dock or Windows Jump List, subject to system settings. Pausing or disabling integration withdraws the app list. The OS manages its own file history.
-- Update checks are enabled by default and run after startup, at most once per 24 hours after a successful check. Only the official GitHub release endpoint is queried. File names, document contents and search terms stay on your device. Review the release, defer the reminder or skip a version. Download and installation are manual.
-- Use Settings to turn off automatic checks or restore a skipped reminder. Check manually from the file menu, tray or command palette. Offline reading and editing remain available.
+### In-app updates from v0.1.5
+
+Install v0.1.5 manually once if you have v0.1.4 or earlier. Settings offers separate switches for daily checks and background downloads, both on by default. No document paths or content are sent. You can cancel, retry, skip a version or open the release page.
+
+After verifying the package signature, version and platform, choose to restart now or install on exit. Hiding the window in the tray does not count as exiting. A scheduled installation lasts for the current session. Quitting without installing discards the downloaded bytes. You may see a system permission prompt.
+
+All document windows must approve the update. Resolve unsaved changes, conflicts or pending file operations first. With recent reading enabled, MarkPulse restores file tabs and reading positions on launch. Missing files and text files larger than 16 MiB may require manual reopening. The temporary update-session.json contains only file and view metadata and is removed on launch.
+
+Choose DMG, EXE or MSI for manual installation. The .app.tar.gz files, signatures and latest.json are used by the updater. Update signatures are independent of OS publisher certificates and Apple notarization.
 
 ## Reading and editing
 
@@ -67,13 +74,13 @@ Requires macOS 13 or later on Apple Silicon or Intel, or Windows x64 with WebVie
 
 ### Option 1 · One command (recommended)
 
-**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.4 bash`.
+**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.5 bash`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | bash
 ```
 
-**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.4'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
+**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.5'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
 
 ```powershell
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
@@ -83,8 +90,8 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 
 Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Assets** and download the installer and SHA256SUMS.
 
-- **Mac** · Choose `MarkPulse-v0.1.4-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.4-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
-- **Windows** · Choose `MarkPulse-v0.1.4-windows-x64-setup.exe` or `MarkPulse-v0.1.4-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
+- **Mac** · Choose `MarkPulse-v0.1.5-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.5-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
+- **Windows** · Choose `MarkPulse-v0.1.5-windows-x64-setup.exe` or `MarkPulse-v0.1.5-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
 
 ### Uninstall and data
 

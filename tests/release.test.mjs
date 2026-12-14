@@ -1,3 +1,4 @@
+import { Buffer } from "node:buffer";
 import { expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
@@ -37,12 +38,48 @@ it("keeps the installer URLs and the SHA-256 manifest aligned with release bundl
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "sample." + (format === "nsis" ? "exe" : format)), target);
       }
+      if (target.endsWith("apple-darwin")) {
+        const app = join(
+          cwd,
+          "src-tauri",
+          "target",
+          target,
+          "release",
+          "bundle",
+          "macos",
+          "MarkPulse.app",
+        );
+        mkdirSync(app, { recursive: true });
+        writeFileSync(join(app, "sample"), target);
+      }
       run("collect", tag, target);
     }
-    run("manifest", tag);
     const out = join(cwd, "release-assets");
+    const targets = {
+      "darwin-aarch64": "macos-aarch64.app.tar.gz",
+      "darwin-x86_64": "macos-x64.app.tar.gz",
+      "windows-x86_64-nsis": "windows-x64-setup.exe",
+      "windows-x86_64-msi": "windows-x64.msi",
+    };
+    expect(() => run("manifest", tag)).toThrow();
+    for (const suffix of Object.values(targets)) {
+      const name = "MarkPulse-" + tag + "-" + suffix;
+      const metadata =
+        "fixture\nfixture\ntrusted comment: test\tfile:" + name + "\tversion:" + tag.slice(1);
+      writeFileSync(join(out, name + ".sig"), Buffer.from(metadata).toString("base64"));
+    }
+    run("manifest", tag);
+    const manifest = JSON.parse(read(join(out, "latest.json")));
+    expect(manifest.version).toBe(tag.slice(1));
+    for (const [key, suffix] of Object.entries(targets)) {
+      const name = "MarkPulse-" + tag + "-" + suffix;
+      expect(manifest.platforms[key]).toEqual({
+        url: "https://github.com/LovelyYuumi/MarkPulse/releases/download/" + tag + "/" + name,
+        signature: read(join(out, name + ".sig")),
+      });
+    }
     const lines = read(join(out, "SHA256SUMS")).trim().split("\n");
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(11);
     for (const name of [
       mac.replace("$arch", "aarch64"),
       mac.replace("$arch", "x64"),

@@ -20,10 +20,10 @@ jobs:
         include:
           - os: macos-15
             target: aarch64-apple-darwin
-            bundles: dmg
+            bundles: app,dmg
           - os: macos-15
             target: x86_64-apple-darwin
-            bundles: dmg
+            bundles: app,dmg
           - os: windows-2025
             target: x86_64-pc-windows-msvc
             bundles: nsis,msi
@@ -68,6 +68,35 @@ jobs:
           pnpm tauri build --ci --target "$TARGET" --bundles "$BUNDLES" -- --locked
           version=$(node -p "require('./package.json').version")
           node scripts/release-assets.mjs collect "v$version" "$TARGET"
+      - name: Sign version-bound updater packages
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.MARKPULSE_UPDATER_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          test -n "$TAURI_SIGNING_PRIVATE_KEY"
+          version=$(node -p "require('./package.json').version")
+          for file in release-assets/*; do
+            case "$file" in
+              *.app.tar.gz|*.exe|*.msi)
+                pnpm exec tauri signer sign --app-version "$version" "$file" >/dev/null
+                test -s "$file.sig"
+                ;;
+            esac
+          done
+      - name: Check Tauri signatures, tamper detection and isolated macOS replacement
+        if: github.ref == 'refs/heads/main'
+        run: |
+          cargo build --manifest-path src-tauri/Cargo.toml --locked --example update_smoke
+          case "$TARGET" in
+            aarch64-apple-darwin) src-tauri/target/debug/examples/update_smoke darwin-aarch64 ;;
+            x86_64-apple-darwin) src-tauri/target/debug/examples/update_smoke darwin-x86_64 ;;
+            x86_64-pc-windows-msvc)
+              src-tauri/target/debug/examples/update_smoke.exe windows-x86_64-nsis
+              src-tauri/target/debug/examples/update_smoke.exe windows-x86_64-msi
+              ;;
+          esac
       - name: Measure the bundled UI in fresh processes
         if: github.ref == 'refs/heads/main' && !startsWith(matrix.target, 'x86_64-apple')
         run: |
@@ -75,6 +104,7 @@ jobs:
           exe="src-tauri/target/$TARGET/release/examples/reader_bench"
           if [[ "$RUNNER_OS" == Windows ]]; then exe="$exe.exe"; fi
           "$exe" tests/fixtures/diagrams.md --diagrams
+          cargo run --manifest-path src-tauri/Cargo.toml --release --locked --target "$TARGET" --example update_ui --features tauri/custom-protocol
           node scripts/benchmark.mjs "$exe" 30
       - name: Verify macOS image
         if: github.ref == 'refs/heads/main' && runner.os == 'macOS'
