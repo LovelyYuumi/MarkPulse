@@ -1,3 +1,4 @@
+import { route } from "./route";
 import { modern, mix, styleLabels } from "./skin";
 import { themeById, type Theme, type ChartStyle } from "../../themes/catalog";
 
@@ -124,14 +125,19 @@ function interactive(root: SVGSVGElement) {
     const pair = (el.getAttribute("data-id") || el.id)
       .replace(/^(?:mpgraph\d+-)?L[_-]/, "")
       .replace(/[_-]\d+$/, "");
+    let candidate: Edge | undefined;
     for (const i of pair.matchAll(/[_-]/g)) {
       const from = pair.slice(0, i.index),
         to = pair.slice(i.index + 1);
       if (keys.has(from) && keys.has(to)) {
-        edges.push({ from, to, path });
-        break;
+        if (candidate) {
+          candidate = undefined;
+          break;
+        }
+        candidate = { from, to, path };
       }
     }
+    if (candidate) edges.push(candidate);
   }
   return { nodes, edges };
 }
@@ -335,6 +341,16 @@ async function renderGraph(source: string, options: Options) {
   });
   const root = doc?.querySelector("svg");
   if (!root) throw Error("未生成有效图表。");
+  const direction = source.match(/^\s*(?:graph|flowchart)\s+(TD|TB|BT|LR|RL)\b/im)?.[1];
+  if (
+    !original &&
+    direction &&
+    root.classList.contains("flowchart") &&
+    !/--->|===+>|-\.\.+->/.test(source)
+  ) {
+    const { nodes, edges } = interactive(root);
+    route(root, nodes, edges, direction.toUpperCase(), technical ? 0 : 8);
+  }
   return normalize(root, options);
 }
 // Mermaid configuration is process-global within a WebView. Serialize initialize and render.
