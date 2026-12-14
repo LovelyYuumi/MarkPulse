@@ -1,6 +1,7 @@
 import type { EditorView } from "@codemirror/view";
 import type { EditorState } from "@codemirror/state";
 
+import type { Anchor } from "./navigation";
 import { documentFormat } from "./format";
 
 export interface Snapshot {
@@ -12,6 +13,18 @@ export interface Snapshot {
   readTop: number;
   sourceTop: number;
   history?: unknown;
+  whiteSheet?: boolean;
+  pinned?: boolean;
+  query?: string;
+  pdf?: {
+    page: number;
+    zoom: number;
+    sidebar: boolean;
+    offset?: number;
+    rotation?: number;
+    layout?: number;
+    bookmarks?: boolean;
+  };
 }
 export class Tab {
   readonly id!: number;
@@ -28,19 +41,56 @@ export class Tab {
   conflict = $state.raw<{ version?: string; text?: string; missing?: boolean; quiet?: boolean }>();
   outline = $state(false);
   pendingLine?: number;
+  pendingCursor?: Anchor;
+  seek?: Anchor;
+  readLine = 1;
+  pinned = $state(false);
+  justSaved = $state(false);
+  query = $state("");
+  sensitive = $state(false);
+  matchIndex = 0;
+  hash = $state("");
+  pdfOffset = 0;
+  rotation = $state(0);
+  layout = $state(0);
+  bookmarks = $state(false);
+  pdfSearchStart?: { page: number; top: number; left: number };
+  pdfCancel?: () => void;
+  pdfFindFocus?: () => void;
   moving = $state(false);
   saving = $state(false);
   readTop = 0;
   sourceTop = 0;
   editor?: EditorState;
   history?: unknown;
+  isPdf = $derived(this.format.kind === "pdf");
+  whiteSheet = $state(false);
+  pdfPage = $state(1);
+  pdfCount = $state(0);
+  pdfZoom = $state(0);
+  pdfScale = $state(1);
+  pdfSidebar = $state(false);
+  pdfFind = $state(false);
+  pdfGoto?: (page: number) => void;
   dirty = $derived(this.text !== this.saved);
   name = $derived(this.path?.split(/[\\/]/).pop() ?? "未命名 " + this.id);
   constructor(id: number, init: Partial<Snapshot> = {}) {
     this.id = id;
     this.text = init.text ?? "";
     this.path = init.path ?? null;
-    this.editing = init.editing ?? !init.path;
+    this.whiteSheet = !!init.whiteSheet;
+    this.pinned = !!init.pinned;
+    this.query = init.query ?? "";
+    this.editing = !this.isPdf && (init.editing ?? !init.path);
+    if (this.isPdf) {
+      this.pdfOffset = init.pdf?.offset ?? 0;
+      this.rotation = init.pdf?.rotation ?? 0;
+      this.layout = init.pdf?.layout ?? 0;
+      this.bookmarks = !!init.pdf?.bookmarks;
+      this.pdfPage = init.pdf?.page ?? 1;
+      this.pdfZoom = init.pdf?.zoom ?? 0;
+      this.pdfSidebar = init.pdf?.sidebar ?? window.innerWidth >= 820;
+    }
     this.split = !!init.split && this.canSplit;
     this.saved = init.saved ?? this.text;
     this.readTop = init.readTop ?? 0;
@@ -57,6 +107,20 @@ export class Tab {
       readTop: this.readTop,
       sourceTop: this.sourceTop,
       history: history ?? this.history,
+      whiteSheet: this.whiteSheet,
+      pinned: this.pinned,
+      query: this.query,
+      pdf: this.isPdf
+        ? {
+            page: this.pdfPage,
+            zoom: this.pdfZoom,
+            sidebar: this.pdfSidebar,
+            offset: this.pdfOffset,
+            rotation: this.rotation,
+            layout: this.layout,
+            bookmarks: this.bookmarks,
+          }
+        : undefined,
     };
   }
 }

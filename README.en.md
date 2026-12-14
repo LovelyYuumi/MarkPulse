@@ -6,11 +6,23 @@
 
 A desktop Markdown reader and source editor for macOS and Windows. Open a file, read it, press **⌘E** or **Ctrl+E** to edit, then save it in place. Your files stay in their original folders.
 
-[**Download v0.1.0**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.0) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**Download v0.1.2**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.2) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![A bilingual note in Aurora Glass](docs/images/aurora.png)
 
 [Install](#installation) · [Shortcuts](#keyboard) · [Themes](#themes-and-windows) · [Build](#local-development)
+
+## Reading in v0.1.2
+
+- Switch from a search hit or selection to source to edit at its end when the mapping is exact. Each tab keeps its own search. Escape restores the previous position for unconfirmed searches.
+- Duplicate names show their parent directories. Search files across windows in the command palette. Drag to reorder, middle-click to close or right-click to pin. Bulk close skips pinned tabs.
+- Follow local Markdown and PDF links, including heading anchors and `#page=4`. Destinations outside the document folder require confirmation.
+- Hover over controls for hints and shortcuts. Adjust reading width, line height and paragraph spacing in Settings. In focus mode move the pointer to the top to reveal controls or press Escape to exit.
+- Double-click a PDF to switch between page and width fit. Pinch to zoom, rotate pages, browse bookmarks and choose continuous, single or two-page layouts. Reopening reads the current file from disk and restores the reading position.
+
+- Open or drop a PDF for read-only viewing. Use thumbnails, the page field, or arrow keys to navigate. Zoom, fit a page or its width, select text and search with Cmd+F or Ctrl+F. Press Enter or Shift+Enter to navigate matches.
+- PDF input is limited to 128 MiB and 5,000 pages. Password entry, OCR, annotations and interactive forms are unavailable. MarkPulse registers as an alternate viewer.
+- Use the white sheet button to read the current Markdown tab on white paper without changing theme preferences. Double-click an empty area of the title bar to maximize or restore the window.
 
 ## What works today
 
@@ -26,7 +38,7 @@ A desktop Markdown reader and source editor for macOS and Windows. Open a file, 
 
 ## Text files
 
-The same editor can read and save UTF-8 text, logs, JSON/JSONC, CSV/TSV, YAML, TOML, XML, INI, dotfiles, source code and patches. Use **All files** for unknown extensions or extensionless paths. Markup in a text or HTML file stays literal. Files over 16 MiB require confirmation. Binary formats, PDF, Office documents and non-UTF-8 input are unsupported. CSV and TSV readers support sticky headers, multiline records, search and split editing. JSON and JSONC support folding, error locations and undoable formatting.
+The same editor can read and save UTF-8 text, logs, JSON/JSONC, CSV/TSV, YAML, TOML, XML, INI, dotfiles, source code and patches. Use **All files** for unknown extensions or extensionless paths. Markup in a text or HTML file stays literal. Files over 16 MiB require confirmation. The editor rejects binary formats, Office documents and non-UTF-8 input. CSV and TSV readers support sticky headers, multiline records, search and split editing. JSON and JSONC support folding, error locations and undoable formatting.
 
 ## Installation
 
@@ -34,13 +46,13 @@ Requires macOS 13 or later on Apple Silicon or Intel, or Windows x64 with WebVie
 
 ### Option 1 · One command (recommended)
 
-**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.0 bash`.
+**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.2 bash`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | bash
 ```
 
-**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.0'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
+**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.2'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
 
 ```powershell
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
@@ -50,12 +62,12 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 
 Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Assets** and download the installer and SHA256SUMS.
 
-- **Mac** · Choose `MarkPulse-v0.1.0-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.0-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
-- **Windows** · Choose `MarkPulse-v0.1.0-windows-x64-setup.exe` or `MarkPulse-v0.1.0-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
+- **Mac** · Choose `MarkPulse-v0.1.2-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.2-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
+- **Windows** · Choose `MarkPulse-v0.1.2-windows-x64-setup.exe` or `MarkPulse-v0.1.2-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
 
 ### Uninstall and data
 
-Save your files and quit. Move MarkPulse.app from Applications or ~/Applications to Trash, or use Windows Settings → Apps → Installed apps → MarkPulse → Uninstall. Your documents stay where you saved them. Preferences are stored in settings.json inside the configuration directory. Document text is not stored there. After backing up, you may remove the app-specific directories if present.
+Save your files and quit. Move MarkPulse.app from Applications or ~/Applications to Trash, or use Windows Settings → Apps → Installed apps → MarkPulse → Uninstall. Your documents stay where you saved them. Preferences are stored in settings.json inside the configuration directory. By default, recent.json in that directory stores the last five paths and reading positions. Clear individual items or all entries on the home screen. Turning off recent files in Settings clears the list. Neither document text nor search terms are saved there. After backing up, you may remove the app-specific directories if present.
 
 | OS | Configuration | WebView and cache |
 | --- | --- | --- |
@@ -84,6 +96,7 @@ Open [the sample document](tests/fixtures/first.md). Use `pnpm tauri build --bun
 | Read / edit | ⌘E | Ctrl+E |
 | Save / Save As | ⌘S / ⇧⌘S | Ctrl+S / Ctrl+Shift+S |
 | Rename / reveal file | F2 / ⇧⌘R | F2 / Ctrl+Shift+R |
+| All tabs / Focus mode / Back | ⇧⌘A / ⇧⌘F / ⌘[ | Ctrl+Shift+A / Ctrl+Shift+F / Ctrl+[ |
 | Export HTML / PDF | ⇧⌘E / ⌥⌘P | Ctrl+Shift+E / Ctrl+Alt+P |
 | Move tab to window | ⇧⌘D | Ctrl+Shift+D |
 | Close tab | ⌘W | Ctrl+W |
@@ -109,7 +122,7 @@ Use Space and Shift+Space to page through a document. Enable J/K scrolling in se
 
 Paper White, Warm Sepia, Graphite, Midnight OLED and Nordic Mist are static. Cyber Neon, Aurora Glass, Deep Space, Retro CRT and Sakura Drift offer full, light or color-only effects. Motion stops when the window loses focus or the system requests reduced motion.
 
-Preview a theme with the arrow keys, press Enter to apply or Escape to cancel. Star one theme per group and use the sparkle button to switch favorites. Settings also allow closing to the tray and recording a new global shortcut. Press it again within ten seconds to verify it before replacing the old binding.
+Preview a theme with the arrow keys, press Enter to apply or Escape to cancel. Star one theme per group and switch favorites in the gallery. Settings also allow closing to the tray and recording a new global shortcut. Press it again within ten seconds to verify it before replacing the old binding.
 
 [Performance and verification](docs/stage4-verification.md) · [design notes in Chinese](docs/architecture.zh-CN.md) and [contributing](CONTRIBUTING.md).
 

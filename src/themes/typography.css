@@ -1,9 +1,9 @@
 .paper {
   margin: auto;
-  width: min(760px, calc(100% - clamp(40px, 10vw, 128px)));
+  width: min(var(--width, 760px), calc(100% - clamp(40px, 10vw, 128px)));
   padding: clamp(32px, 6vh, 76px) 0 22vh;
   font-size: var(--size);
-  line-height: 1.76;
+  line-height: var(--leading, 1.76);
   line-break: strict;
   font-kerning: normal;
 }
@@ -31,7 +31,7 @@
 .paper p,
 .paper ul,
 .paper ol {
-  margin: 0.92em 0;
+  margin: var(--paragraph, 0.92em) 0;
 }
 .paper li {
   margin: 0.24em 0;

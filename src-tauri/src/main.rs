@@ -4,9 +4,11 @@ mod assets;
 mod desktop;
 mod export;
 mod files;
+mod library;
 mod monitor;
 mod operations;
 mod pdf;
+mod pdf_input;
 mod workspace;
 
 use files::Result;
@@ -18,7 +20,7 @@ use std::{
     time::Duration,
 };
 use tauri::{
-    AppHandle, Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_dialog::DialogExt;
 use workspace::{focus, id, lock, send, Workspace};
@@ -63,6 +65,18 @@ fn last(app: &AppHandle) -> Option<String> {
 }
 
 fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
+    route_with(app, target, paths, None, None);
+}
+fn documents_changed(app: &AppHandle) {
+    let _ = app.emit("documents-changed", ());
+}
+fn route_with(
+    app: &AppHandle,
+    target: Option<String>,
+    paths: Vec<PathBuf>,
+    position: Option<library::Position>,
+    link: Option<(u64, String)>,
+) {
     // Finder may send Opened before Tauri runs setup. Serialize the handoff with setup.
     let workspace = app.state::<Workspace>();
     let mut startup = lock(&workspace.startup);
@@ -80,9 +94,10 @@ fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
         let state = app.state::<Workspace>();
         let mut active = target.clone();
         for path in paths {
-            if path
-                .metadata()
-                .is_ok_and(|m| m.is_file() && m.len() > 16 * 1024 * 1024)
+            if !pdf_input::is_pdf(&path)
+                && path
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.len() > 16 * 1024 * 1024)
                 && !app
                     .dialog()
                     .message(format!(
@@ -96,7 +111,15 @@ fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
             }
             let result = lock(&state.books).open(&target, &path);
             match result {
-                Ok((owner, msg)) => {
+                Ok((owner, mut msg)) => {
+                    if let Some(file) = msg["file"]["path"].as_str() {
+                        let saved = library::opened(&app, PathBuf::from(file));
+                        msg["position"] = json!(position.clone().or(saved));
+                    }
+                    if let Some((from, anchor)) = &link {
+                        msg["anchor"] = json!(anchor);
+                        msg["from"] = json!(from);
+                    }
                     active = owner.clone();
                     send(&app, &owner, msg);
                 }
@@ -108,6 +131,7 @@ fn route(app: &AppHandle, target: Option<String>, paths: Vec<PathBuf>) {
             }
         }
         monitor::refresh(&app);
+        documents_changed(&app);
         focus(&app, &active);
     });
 }
@@ -150,7 +174,7 @@ async fn open_files(window: WebviewWindow) -> Result<()> {
 
 #[tauri::command]
 fn draft(window: WebviewWindow, state: State<Workspace>) -> u64 {
-    lock(&state.books).new_tab(window.label(), None)
+    lock(&state.books).draft(window.label())
 }
 
 #[tauri::command]
@@ -169,7 +193,7 @@ async fn save(
     save_as: bool,
     overwrite: Option<String>,
 ) -> Result<Option<PathBuf>> {
-    let original = lock(&state.books).path(window.label(), key)?;
+    let original = lock(&state.books).editable_path(window.label(), key)?;
     let path = if let Some(old) = original.as_ref().filter(|_| !save_as) {
         old.clone()
     } else {
@@ -189,11 +213,20 @@ async fn save(
     };
     let saved = lock(&state.books).save(window.label(), key, &path, &text, overwrite.as_deref())?;
     monitor::refresh(window.app_handle());
+    if original.as_ref() != Some(&saved) {
+        library::opened(window.app_handle(), saved.clone());
+        documents_changed(window.app_handle());
+    }
     Ok(Some(saved))
 }
 
 #[tauri::command]
-fn close_tab(window: WebviewWindow, state: State<Workspace>, key: u64) -> Result<()> {
+fn close_tab(
+    window: WebviewWindow,
+    state: State<Workspace>,
+    key: u64,
+    position: Option<library::Position>,
+) -> Result<()> {
     let mut books = lock(&state.books);
     let file = books.path(window.label(), key)?;
     books.close(window.label(), key)?;
@@ -201,11 +234,13 @@ fn close_tab(window: WebviewWindow, state: State<Workspace>, key: u64) -> Result
     if let Some(path) = file {
         let mut closed = lock(&state.closed);
         let stack = closed.entry(window.label().to_string()).or_default();
-        stack.push(path);
+        library::remember(window.app_handle(), &path, position.clone());
+        stack.push(library::Visit { path, position });
         if stack.len() > 30 {
             stack.remove(0);
         }
     }
+    documents_changed(window.app_handle());
     monitor::refresh(window.app_handle());
     Ok(())
 }
@@ -217,7 +252,13 @@ fn reopen(window: WebviewWindow, state: State<Workspace>) -> Result<()> {
         .or_default()
         .pop()
         .ok_or("没有可恢复的文件")?;
-    route(window.app_handle(), Some(window.label().into()), vec![path]);
+    route_with(
+        window.app_handle(),
+        Some(window.label().into()),
+        vec![path.path],
+        path.position,
+        None,
+    );
     Ok(())
 }
 
@@ -290,7 +331,7 @@ async fn image_bytes(
     relative: String,
 ) -> Result<tauri::ipc::Response> {
     let path = lock(&state.books)
-        .path(window.label(), key)?
+        .editable_path(window.label(), key)?
         .ok_or("未保存的文档")?;
     let root = path.parent().ok_or("无效路径")?;
     let rel = Path::new(&relative);
@@ -361,6 +402,9 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         .text("html", "导出 HTML…")
         .text("pdf", "导出 PDF…");
     let edit = SubmenuBuilder::new(app, "编辑")
+        .text("find", "查找…")
+        .text("replace", "查找与替换…")
+        .separator()
         .undo()
         .redo()
         .separator()
@@ -368,6 +412,18 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         .copy()
         .paste()
         .select_all()
+        .build()?;
+    let display = SubmenuBuilder::new(app, "显示")
+        .text("read", "阅读")
+        .text("edit", "编辑")
+        .text("split", "双栏分屏")
+        .text("outline", "文档大纲")
+        .text("focusMode", "专注阅读")
+        .separator()
+        .text("larger", "放大")
+        .text("smaller", "缩小")
+        .text("reset", "实际大小")
+        .text("gallery", "外观与排版…")
         .build()?;
     let window = SubmenuBuilder::new(app, "窗口")
         .minimize()
@@ -379,6 +435,7 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
             .item(&main)
             .item(&file.build()?)
             .item(&edit)
+            .item(&display)
             .item(&window)
             .build()?,
     )?;
@@ -413,6 +470,14 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(tauri::generate_handler![
             mail,
+            library::documents,
+            library::focus_document,
+            library::recents,
+            library::open_recent,
+            library::remember_view,
+            library::change_recents,
+            library::open_link,
+            pdf_input::pdf_bytes,
             export::export_document,
             operations::reveal_file,
             operations::rename_file,
@@ -436,6 +501,7 @@ fn main() {
             desktop::recording
         ])
         .setup(|app| {
+            library::init(app.handle());
             #[cfg(target_os = "macos")]
             menu(app)?;
             monitor::start(app.handle());
@@ -479,6 +545,7 @@ fn main() {
                     lock(&state.books).remove_window(name);
                     lock(&state.images).retain(|(owner, _), _| owner != name);
                     lock(&state.closed).remove(name);
+                    documents_changed(app);
                     desktop::end_recording(app, name);
                     monitor::refresh(app);
                 }

@@ -7,6 +7,7 @@
     Minus,
     Square,
     FileText,
+    File as PaperIcon,
     FolderOpen,
     PenLine,
     Ellipsis,
@@ -15,18 +16,39 @@
     Columns2,
     ListTree,
     Palette,
-    Sparkles,
+    Search,
+    Pin,
+    ChevronDown,
+    ArrowLeft,
+    Check,
+    AlertCircle,
+    Maximize2,
+    Minimize2,
   } from "lucide-svelte";
   import { mac, win, mod, subscribe, confirmClose, type Mail } from "../bridge/native";
+  import RecentFiles from "./Recent.svelte";
+  import { attachTips } from "./tips";
+  import {
+    names,
+    position,
+    restore,
+    selectedRange,
+    lineAt,
+    sourceAnchor,
+    type Recent,
+    type OpenFile,
+  } from "../documents/navigation";
   import { Tab } from "../documents/tab.svelte";
   import { listen } from "@tauri-apps/api/event";
   import { message } from "@tauri-apps/plugin-dialog";
+  import PdfTools from "./PdfTools.svelte";
+  import { pdfZoom } from "../reader/pdf";
   import Rename from "./Rename.svelte";
   import Document from "./Document.svelte";
   import Panel from "./Panel.svelte";
   import FindBar from "./FindBar.svelte";
   import { applyExternal, inspectDisk } from "../documents/external";
-  import { locate, measure, sourceLine } from "../sync/scroll";
+  import { sourceLine, locate, measure } from "../sync/scroll";
   import { commandList, human, resolveKey } from "../commands/registry";
   import {
     applyColors,
@@ -42,10 +64,174 @@
   let current = $state<number>();
   let active = $derived(tabs.find((t) => t.id === current));
   let notice = $state("");
-  let menu = $state<{ x: number; y: number; tab?: Tab }>();
+  let menu = $state<{ x: number; y: number; tab?: Tab; pdf?: boolean }>();
   let closing = $state(false);
   let timeout: ReturnType<typeof setTimeout>;
-  const entries = commandList(mac);
+  const bindings = commandList(mac);
+  let files = $state.raw<OpenFile[]>([]);
+  let historyData = $state<Recent>({ enabled: true, items: [] });
+  let back = $state<number[]>([]);
+  let focusMode = $state(false),
+    headerVisible = $state(false);
+  let progress = $state<number>();
+  let progressTimer: ReturnType<typeof setTimeout>, headerTimer: ReturnType<typeof setTimeout>;
+  let lastSearch = $state("");
+  let dragging = $state<Tab>(),
+    suppress = false;
+  const otherFiles = $derived(files.filter((f) => !tabs.some((t) => t.id === f.id)));
+  const suffix = $derived(names([...tabs, ...otherFiles]));
+  function label(t: OpenFile) {
+    const tail = suffix.get(t.id);
+    return (t.name ?? t.path?.split(/[\\/]/).pop() ?? "") + (tail ? " · " + tail : "");
+  }
+  const pdfOnly = [
+    "rotateLeft",
+    "rotateRight",
+    "thumbnails",
+    "bookmarks",
+    "continuous",
+    "single",
+    "spread",
+    "fitWidth",
+    "fitPage",
+  ];
+  const pdfNames: Record<string, string> = {
+    larger: "放大 PDF",
+    smaller: "缩小 PDF",
+    reset: "实际大小",
+    find: "查找 PDF",
+  };
+  const entries = $derived([
+    ...bindings
+      .filter((e) => !e.id.startsWith("tab-"))
+      .map((e) => ({
+        ...e,
+        title:
+          (active?.isPdf ? pdfNames[e.id] : undefined) ??
+          (e.id === "focusMode" && focusMode
+            ? "退出专注阅读"
+            : e.id === "pin" && active?.pinned
+              ? "取消固定"
+              : e.title),
+      })),
+    ...tabs.map((t, i) => ({
+      id: "tab-" + i,
+      title: (t.pinned ? "固定 · " : "") + label(t),
+      alias: "标签 tab " + (i + 1) + " " + (t.path ?? ""),
+      keys: bindings.find((e) => e.id === "tab-" + i)?.keys ?? "",
+    })),
+    ...otherFiles.map((t) => ({
+      id: "remote-" + t.id,
+      title: label(t) + " · 其他窗口",
+      alias: "tab " + t.path,
+      keys: "",
+    })),
+  ]);
+  async function refreshFiles() {
+    const next = await invoke<OpenFile[]>("documents");
+    if (Array.isArray(next)) files = next;
+  }
+  function capture(tab: Tab) {
+    const el = document.querySelector<HTMLElement>(".reader");
+    if (tab === active && el && !tab.isPdf) {
+      tab.readTop = el.scrollTop;
+      tab.readLine = tab.canSplit && el.scrollTop > 0 ? lineAt(el) : 1;
+    }
+    return position(tab);
+  }
+  function hideChrome() {
+    clearTimeout(headerTimer);
+    headerTimer = setTimeout(() => {
+      if (!menu && !panel) headerVisible = false;
+    }, 650);
+  }
+  function activity(event: Event) {
+    const scroller = event.target;
+    if (!(scroller instanceof HTMLElement) || !scroller.matches(".reader,.cm-scroller") || !active)
+      return;
+    if (!active.isPdf && !active.split && !active.editing) {
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      if (max > 0)
+        progress = Math.round(Math.max(0, Math.min(100, (100 * scroller.scrollTop) / max)));
+      clearTimeout(progressTimer);
+      progressTimer = setTimeout(() => (progress = undefined), 880);
+    }
+  }
+  function dragTab(e: PointerEvent, tab: Tab) {
+    if (e.button !== 0 || tab.moving) return;
+    const node = e.currentTarget as HTMLElement;
+    const strip = node.closest(".tabs")!;
+    const start = e.clientX;
+    node.setPointerCapture(e.pointerId);
+    node.onpointermove = (event) => {
+      if (!dragging && Math.abs(event.clientX - start) < 6) return;
+      dragging = tab;
+      const box = strip.getBoundingClientRect();
+      if (event.clientX < box.left + 22) strip.scrollLeft -= 16;
+      if (event.clientX > box.right - 22) strip.scrollLeft += 16;
+      const other = tabs.find((t) => {
+        if (t === tab || t.pinned !== tab.pinned) return false;
+        const r = document.getElementById("tab-" + t.id)?.getBoundingClientRect();
+        if (!r) return false;
+        return event.clientX >= r.left && event.clientX <= r.right;
+      });
+      if (!other) return;
+      const to = tabs.indexOf(other);
+      tabs.splice(tabs.indexOf(tab), 1);
+      tabs.splice(to, 0, tab);
+    };
+    node.onlostpointercapture = () => {
+      node.onpointermove = null;
+      if (dragging) {
+        suppress = true;
+        setTimeout(() => (suppress = false), 50);
+        dragging = undefined;
+      }
+    };
+  }
+  function togglePin(tab: Tab) {
+    tabs.splice(tabs.indexOf(tab), 1);
+    tab.pinned = !tab.pinned;
+    tabs.splice(tabs.filter((t) => t.pinned).length, 0, tab);
+    select(tab.id);
+  }
+  function bulkTargets(tab: Tab, right: boolean) {
+    return tabs.filter((t, i) => t !== tab && !t.pinned && (!right || i > tabs.indexOf(tab)));
+  }
+  async function closeGroup(tab: Tab, right: boolean) {
+    closing = true;
+    try {
+      const group = bulkTargets(tab, right);
+      for (const item of group) if (!(await canClose(item))) return;
+      for (const item of group) {
+        await invoke("close_tab", { key: item.id, position: capture(item) });
+        remove(item);
+      }
+      select(tab.id);
+    } finally {
+      closing = false;
+    }
+  }
+  function endFind() {
+    if (active?.query) lastSearch = active.query;
+    find = null;
+    focusContent();
+  }
+  function showFind(tab: Tab, replace: boolean) {
+    const reader = document.querySelector<HTMLElement>(".reader");
+    const selected = selectedRange(reader);
+    const cm = tab.view?.state;
+    const picked =
+      selected?.toString() ?? (cm ? cm.sliceDoc(cm.selection.main.from, cm.selection.main.to) : "");
+    if (!find && picked.trim() && picked.length <= 160 && !picked.includes("\n")) {
+      tab.query = picked;
+      tab.matchIndex = 0;
+      if (selected) tab.seek = sourceAnchor(tab.text, selected);
+    }
+    if (replace && !tab.view) setMode(tab, "edit");
+    find = replace ? "replace" : "find";
+    tick().then(() => bar?.focus());
+  }
   let renaming = $state<Tab>();
   let exporting = $state<Tab>();
   const fileActions = [
@@ -59,24 +245,70 @@
     "detach",
     "close",
   ];
+  const menuTarget = $derived(menu?.tab ?? active);
   const menuIds = $derived(
     menu?.tab
-      ? fileActions
-      : [
-          "draft",
-          "window",
-          "openFile",
-          "reopen",
-          ...fileActions,
-          "outline",
-          "format",
-          "palette",
-          "gallery",
-          "shortcuts",
-          "settings",
-        ],
+      ? ["pin", "rename", "reveal", "copyPath", "saveAs", "detach", "others", "right", "close"]
+      : menu?.pdf
+        ? [
+            "fitWidth",
+            "fitPage",
+            "reset",
+            "rotateLeft",
+            "rotateRight",
+            "single",
+            "continuous",
+            "spread",
+            "thumbnails",
+            "bookmarks",
+          ]
+        : menuTarget?.isPdf
+          ? [
+              "openFile",
+              "reopen",
+              "find",
+              "thumbnails",
+              "bookmarks",
+              "fitWidth",
+              "fitPage",
+              "rotateRight",
+              "reveal",
+              "copyPath",
+              "focusMode",
+              "palette",
+              "settings",
+            ]
+          : !menuTarget
+            ? ["draft", "window", "openFile", "reopen", "palette", "shortcuts", "settings"]
+            : [
+                "draft",
+                "window",
+                "openFile",
+                "reopen",
+                "save",
+                "saveAs",
+                "rename",
+                "reveal",
+                "copyPath",
+                "html",
+                "pdf",
+                "find",
+                "replace",
+                "outline",
+                "format",
+                "style",
+                "focusMode",
+                "palette",
+                "shortcuts",
+                "settings",
+              ],
   );
-  const items = $derived(menuIds.map((id) => entries.find((entry) => entry.id === id)!));
+  const items = $derived(
+    menuIds
+      .filter((id) => !menuTarget?.isPdf || !pdfBlocked.includes(id))
+      .filter((id) => !["outline", "format", "focusMode"].includes(id) || available(id, menuTarget))
+      .map((id) => entries.find((e) => e.id === id)!),
+  );
   const appearance = matchMedia("(prefers-color-scheme: dark)");
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
   let systemDark = $state(appearance.matches),
@@ -89,9 +321,34 @@
   const theme = $derived(currentTheme(prefs, systemDark));
   const shown = $derived(preview ? themeById(preview) : theme);
   let find = $state<"find" | "replace" | null>(null);
-  let query = $state("");
+
   let bar = $state<FindBar>();
+  const paperReading = $derived(
+    active?.format.kind === "markdown" && active.whiteSheet && !active.editing && !active.split,
+  );
+  const pdfBlocked = [
+    "save",
+    "saveAs",
+    "html",
+    "pdf",
+    "rename",
+    "toggle",
+    "split",
+    "replace",
+    "format",
+    "outline",
+  ];
   function available(action: string, target = active) {
+    if (action === "tabs") return tabs.length + otherFiles.length > 0;
+    if (action === "pin") return !!target;
+    if (action === "others" || action === "right")
+      return !!target && bulkTargets(target, action === "right").length > 0;
+    if (action === "back") return back.length > 0;
+    if (action === "focusMode") return !!target && (!target.editing || target.split || focusMode);
+    if (pdfOnly.includes(action)) return !!target?.isPdf;
+    if (target?.isPdf && ["edit", "read"].includes(action)) return false;
+    if (target?.isPdf && action === "style") return false;
+    if (target?.isPdf && pdfBlocked.includes(action)) return false;
     if (fileActions.includes(action)) {
       if (!target || target.moving || target.saving) return false;
       if (["rename", "reveal", "copyPath"].includes(action) && !target.path) return false;
@@ -99,8 +356,10 @@
       if (exporting === target && !["copyPath", "reveal"].includes(action)) return false;
     }
     if (action === "split") return !!active?.canSplit;
-    if (action === "outline") return active?.format.kind === "markdown";
-    if (action === "format") return active?.format.kind === "json";
+    if (action === "paper")
+      return target?.format.kind === "markdown" && !target.editing && !target.split;
+    if (action === "outline") return target?.format.kind === "markdown";
+    if (action === "format") return target?.format.kind === "json";
     if (action.startsWith("tab-")) return !!tabs[Number(action.slice(4))];
     if (["next", "previous"].includes(action)) return tabs.length > 1;
     return (
@@ -118,10 +377,23 @@
       return false;
     }
   }
-  $effect(() => applyColors(shown, prefs.font));
+  $effect(() => {
+    applyColors(shown, prefs.font);
+    const style = document.documentElement.style;
+    style.setProperty("--width", prefs.width + "px");
+    style.setProperty("--leading", String(prefs.leading));
+    style.setProperty("--paragraph", prefs.paragraph + "em");
+  });
+  $effect(() => {
+    if (!active || (active.editing && !active.split)) focusMode = false;
+  });
+  $effect(() => {
+    if (focusMode && !panel && !menu) hideChrome();
+  });
   $effect(() => {
     const name = shown.effect,
       power = previewPower ?? prefs.intensity;
+    if (active?.isPdf || paperReading) return;
     if (!name || power === "off" || reduce || !focused) return;
     let cancelled = false,
       dispose: (() => void) | undefined;
@@ -166,14 +438,25 @@
     systemDark = appearance.matches;
     reduce = reduced.matches;
   }
+  let missingSource = $state<number>();
   function report(e: unknown) {
+    missingSource = String(e).startsWith("找不到链接文件") ? active?.id : undefined;
     notice = String(e);
     clearTimeout(timeout);
     timeout = setTimeout(() => (notice = ""), 7000);
   }
 
   function select(id: number) {
-    if (current !== id) find = null;
+    if (current !== id) {
+      if (active) {
+        if (active.query) lastSearch = active.query;
+        active.seek = undefined;
+        capture(active);
+        active.pdfFind = false;
+      }
+      find = null;
+      progress = undefined;
+    }
     current = id;
     menu = undefined;
     tick().then(() =>
@@ -181,14 +464,15 @@
     );
   }
   function add(tab: Tab) {
-    tabs.push(tab);
+    if (tab.pinned) tabs.splice(tabs.filter((t) => t.pinned).length, 0, tab);
+    else tabs.push(tab);
     select(tab.id);
   }
   function remove(tab: Tab) {
     const index = tabs.indexOf(tab);
     if (index < 0) return;
     tabs.splice(index, 1);
-    find = null;
+    if (current === tab.id) find = null;
     if (current === tab.id) current = tabs[Math.min(index, tabs.length - 1)]?.id;
   }
   async function save(tab: Tab, saveAs = false) {
@@ -217,6 +501,8 @@
       changePath(tab, result);
       tab.conflict = undefined;
       tab.saved = text;
+      tab.justSaved = true;
+      setTimeout(() => (tab.justSaved = false), 1300);
       return !tab.dirty;
     } finally {
       tab.saving = false;
@@ -293,11 +579,13 @@
   }
   async function close(tab: Tab) {
     if (!(await canClose(tab))) return;
-    await invoke("close_tab", { key: tab.id });
+    await invoke("close_tab", { key: tab.id, position: capture(tab) });
     remove(tab);
   }
   async function closeWindow(quit: boolean) {
     for (const tab of [...tabs]) if (!(await canClose(tab))) return;
+    for (const tab of tabs)
+      if (tab.path) await invoke("remember_view", { key: tab.id, position: capture(tab) });
     await invoke("finish_window", { quit });
   }
   async function detach(tab: Tab) {
@@ -315,17 +603,23 @@
   }
 
   function setMode(tab: Tab, mode: "split" | "edit" | "read") {
-    if (tab.moving) return;
+    if (tab.moving || tab.view?.composing) return;
     const reader = document.querySelector<HTMLElement>(".reader");
-    if (tab.format.kind === "markdown" || tab.format.kind === "csv") {
-      if (tab.view && mode !== "edit") tab.pendingLine = sourceLine(tab.view);
-      else if (reader && mode !== "read")
-        tab.pendingLine = locate(
-          measure(reader),
-          reader.scrollTop + Math.min(120, reader.clientHeight * 0.2),
-          "y",
-        );
-    }
+    if (!tab.view && reader && mode !== "read") {
+      const range = selectedRange(reader);
+      const target = (range ? sourceAnchor(tab.text, range) : undefined) ?? tab.seek;
+      const line = target?.line ?? (tab.canSplit ? lineAt(reader) : 1);
+      tab.pendingLine = line;
+      const old = tab.editor?.selection.main;
+      const oldLine = old && tab.editor?.doc.lineAt(old.head).number;
+      const anchors = tab.canSplit && oldLine ? measure(reader) : [];
+      const y = oldLine && anchors.length ? locate(anchors, oldLine, "line") : undefined;
+      const visible =
+        y != null && y >= reader.scrollTop && y < reader.scrollTop + reader.clientHeight;
+      tab.pendingCursor =
+        target ?? (visible || !tab.canSplit ? undefined : { from: -1, to: -1, line });
+      if (!find || mode === "split") tab.seek = undefined;
+    } else if (tab.view && mode !== "edit" && tab.canSplit) tab.pendingLine = sourceLine(tab.view);
     find = null;
     if (mode === "split") {
       if (tab.canSplit) tab.split = !tab.split;
@@ -333,7 +627,9 @@
       tab.split = false;
       tab.editing = mode === "edit";
     }
-    tick().then(() => focusContent());
+    tick().then(() => {
+      if (!find) focusContent();
+    });
   }
   async function formatJson(tab: Tab) {
     const [{ prettyJson }, { replaceDocument }] = await Promise.all([
@@ -392,11 +688,54 @@
   async function run(action: string, tab = active) {
     menu = undefined;
     if (closing || renaming) return;
+    if (action === "history") {
+      try {
+        await invoke("change_recents", { enabled: !historyData.enabled });
+      } catch (e) {
+        report(e);
+      }
+      return;
+    }
+
+    if (tab?.isPdf && pdfOnly.includes(action)) {
+      if (action === "rotateLeft" || action === "rotateRight")
+        tab.rotation = (tab.rotation + (action === "rotateRight" ? 90 : 270)) % 360;
+      if (action === "fitPage" || action === "fitWidth")
+        tab.pdfZoom = action === "fitWidth" ? 0 : -1;
+      if (action === "bookmarks" || action === "thumbnails") {
+        tab.bookmarks = action === "bookmarks";
+        tab.pdfSidebar = true;
+      }
+      if (["continuous", "single", "spread"].includes(action))
+        tab.layout = ["continuous", "single", "spread"].indexOf(action);
+      return;
+    }
+    if (tab?.isPdf) {
+      if (pdfBlocked.includes(action) || action === "edit") {
+        report("PDF 仅支持阅读，原文件不会被修改。");
+        return;
+      }
+      if (["larger", "smaller", "reset"].includes(action)) {
+        pdfZoom(tab, action);
+        return;
+      }
+      if (action === "find") {
+        tab.pdfFind = true;
+        tab.pdfFindFocus?.();
+        await tick();
+        document.querySelector<HTMLInputElement>(".pdf-find input")?.select();
+        return;
+      }
+    }
     if (fileActions.includes(action) && !available(action, tab)) {
       if (tab && !tab.path) report("请先保存文档。");
       return;
     }
     try {
+      if (action.startsWith("remote-")) {
+        await invoke("focus_document", { key: Number(action.slice(7)) });
+        return;
+      }
       if (action.startsWith("theme-")) {
         await patch(chooseTheme(themeById(action.slice(6))));
         return;
@@ -407,6 +746,35 @@
         return;
       }
       switch (action) {
+        case "read":
+        case "edit":
+          if (tab && !tab.isPdf) setMode(tab, action);
+          break;
+        case "style":
+          panel = "settings";
+          break;
+        case "pin":
+          if (tab) togglePin(tab);
+          break;
+        case "others":
+        case "right":
+          if (tab) await closeGroup(tab, action === "right");
+          break;
+        case "back": {
+          const id = back.pop();
+          if (id != null) {
+            if (tabs.some((t) => t.id === id)) select(id);
+            else await invoke("focus_document", { key: id });
+          }
+          break;
+        }
+        case "focusMode":
+          if (available(action)) {
+            focusMode = !focusMode;
+            headerVisible = false;
+            focusContent();
+          }
+          break;
         case "draft":
           add(new Tab(await invoke<number>("draft")));
           break;
@@ -433,6 +801,7 @@
                 .id,
             );
           break;
+        case "tabs":
         case "gallery":
         case "palette":
         case "shortcuts":
@@ -453,9 +822,12 @@
           await patch(chooseTheme(themeById(theme.effect ? prefs.favorite : prefs.spectacle)));
           break;
         case "effects":
-          if (!theme.effect) report("当前主题没有动效。点击星光图标切换收藏主题。");
+          if (!theme.effect) report("当前主题没有动效。可在主题画廊切换收藏主题。");
           else if (reduce) report("系统已启用减少动态效果。");
           else await patch({ intensity: prefs.intensity === "off" ? prefs.motion : "off" });
+          break;
+        case "paper":
+          if (tab && available(action, tab)) tab.whiteSheet = !tab.whiteSheet;
           break;
         case "outline":
           if (tab) tab.outline = !tab.outline;
@@ -466,10 +838,7 @@
         case "replace":
         case "find":
           if (!tab) return;
-          if (action === "replace" && !tab.view) tab.editing = true;
-          find = action;
-          await tick();
-          bar?.focus();
+          showFind(tab, action === "replace");
           break;
         case "rename":
           if (tab) renaming = tab;
@@ -531,11 +900,32 @@
         break;
       }
       case "open":
-        add(new Tab(msg.id, msg.file));
+      case "focus": {
+        const tab =
+          msg.type === "open" ? new Tab(msg.id, msg.file) : tabs.find((t) => t.id === msg.id);
+        if (!tab) break;
+        if (msg.type === "open") {
+          restore(tab, msg.position);
+          add(tab);
+        } else select(tab.id);
+        if (msg.from != null && msg.from !== tab.id) back = [...back.slice(-29), msg.from];
+        if (msg.anchor) {
+          if (tab.isPdf) {
+            const match = msg.anchor.match(/^page=(\d+)$/i);
+            if (match) {
+              tab.pdfPage = Number(match[1]);
+              tab.pdfOffset = 0;
+              tab.pdfGoto?.(tab.pdfPage);
+            }
+          } else {
+            tab.pendingLine = undefined;
+            tab.editing = false;
+            tab.split = false;
+            tab.hash = msg.anchor;
+          }
+        }
         break;
-      case "focus":
-        select(msg.id);
-        break;
+      }
       case "error":
         report(msg.message);
         break;
@@ -567,13 +957,55 @@
   function keyboard(event: KeyboardEvent) {
     if (renaming || panel || event.isComposing || event.defaultPrevented) return;
     if (event.key === "Escape") {
-      menu = undefined;
+      if (menu) {
+        menu = undefined;
+        return;
+      }
+      if (active?.pdfFind) {
+        active.pdfCancel?.();
+        active.pdfFind = false;
+        focusContent();
+        return;
+      }
+      if (find) {
+        bar?.cancel();
+        return;
+      }
+      if (focusMode) {
+        focusMode = false;
+        return;
+      }
       notice = "";
       find = null;
       focusContent();
       return;
     }
-    const cmd = resolveKey(entries, event, mac);
+    const cmd = resolveKey(bindings, event, mac);
+    if (
+      active?.isPdf &&
+      !cmd &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !(event.target instanceof Element && event.target.closest("input,button")) &&
+      ["ArrowLeft", "ArrowRight", "Home", "End", "PageUp", "PageDown"].includes(event.code)
+    ) {
+      event.preventDefault();
+      const n =
+        event.code === "Home"
+          ? 1
+          : event.code === "End"
+            ? active.pdfCount
+            : active.pdfPage + (["ArrowRight", "PageDown"].includes(event.code) ? 1 : -1);
+      active.pdfGoto?.(n);
+      return;
+    }
+    if (active?.isPdf && cmd && pdfBlocked.includes(cmd)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) report("PDF 仅支持阅读，原文件不会被修改。");
+      return;
+    }
     if (cmd && available(cmd)) {
       event.preventDefault();
       event.stopPropagation();
@@ -601,13 +1033,29 @@
             : 0;
     if (step) {
       event.preventDefault();
+      active.seek = undefined;
       reader.scrollBy({ top: step, behavior: reduce ? "auto" : "smooth" });
     }
   }
-  function context(event: MouseEvent, tab?: Tab) {
+  function pdfChoice(action: string, tab: Tab) {
+    if (!tab.isPdf) return false;
+    return [
+      ["continuous", "single", "spread"][tab.layout],
+      tab.pdfZoom === 0
+        ? "fitWidth"
+        : tab.pdfZoom === -1
+          ? "fitPage"
+          : tab.pdfZoom === 1
+            ? "reset"
+            : "",
+      tab.pdfSidebar ? (tab.bookmarks ? "bookmarks" : "thumbnails") : "",
+    ].includes(action);
+  }
+  function context(event: MouseEvent, tab?: Tab, pdf = false) {
     event.preventDefault();
     menu = {
-      x: tab ? Math.min(innerWidth - 280, event.clientX) : innerWidth - 280,
+      x: tab || pdf ? Math.min(innerWidth - 280, event.clientX) : innerWidth - 280,
+      pdf,
       y: tab ? Math.max(6, Math.min(innerHeight - 368, event.clientY)) : 44,
       tab,
     };
@@ -615,15 +1063,28 @@
   $effect(() => {
     const tab = active;
     win
-      .setTitle(tab ? (tab.dirty ? "● " : "") + tab.name + " — MarkPulse" : "MarkPulse")
+      .setTitle(tab ? (tab.dirty ? "● " : "") + label(tab) + " — MarkPulse" : "MarkPulse")
       .catch(report);
   });
   onMount(() => {
+    const stopTips = attachTips(mac, bindings);
+    refreshFiles().catch(report);
+    invoke<Recent>("recents")
+      .then((data) => {
+        if (data) historyData = data;
+      })
+      .catch(report);
+    document.addEventListener("scroll", activity, true);
     const subs = [
+      listen<Recent>("recent-changed", (e) => (historyData = e.payload)),
+      listen("history-error", () => report("无法写入最近记录，请检查配置目录权限。")),
+      listen("documents-changed", () => refreshFiles().catch(report)),
       subscribe(receive, report),
       listen<number>("disk-change", (e) => {
         const tab = tabs.find((t) => t.id === e.payload);
-        if (tab) check(tab);
+        if (tab?.isPdf) {
+          tab.revision++;
+        } else if (tab) check(tab);
       }),
       listen<Preferences>("preferences", (e) => (prefs = { ...defaults, ...e.payload })),
     ];
@@ -642,6 +1103,10 @@
     window.addEventListener("keydown", keyboard, true);
     window.addEventListener("paste", paste, true);
     return () => {
+      stopTips();
+      clearTimeout(headerTimer);
+      clearTimeout(progressTimer);
+      document.removeEventListener("scroll", activity, true);
       for (const sub of subs) sub.then((fn) => fn());
       clearTimeout(timeout);
       appearance.removeEventListener("change", system);
@@ -656,47 +1121,122 @@
 </script>
 
 <svelte:window
+  onwheel={(e) => {
+    if (active && !find && (e.target as Element).closest(".reader")) active.seek = undefined;
+  }}
+  onpointermove={(e) => {
+    if (focusMode && e.clientY < 6) {
+      headerVisible = true;
+      clearTimeout(headerTimer);
+    } else if (focusMode && headerVisible && e.clientY > 53) {
+      headerVisible = false;
+    }
+  }}
   onpointerdown={(e) => {
+    if (active && (e.target as Element).closest(".reader")) active.seek = undefined;
     if (!(e.target as Element).closest(".menu,.more")) menu = undefined;
   }}
   onblur={() => (menu = undefined)}
 />
-<header class:mac data-tauri-drag-region>
+<header
+  class:immersed={focusMode}
+  class:revealed={headerVisible || !!menu}
+  class:mac
+  class:pdfbar={active?.isPdf}
+  data-tauri-drag-region
+>
+  {#if back.length}<button
+      class="icon"
+      data-command="back"
+      aria-label="返回上篇"
+      onclick={() => run("back")}><ArrowLeft size={16} /></button
+    >{/if}
   <div class="tabs" data-tauri-drag-region>
     {#each tabs as tab (tab.id)}
-      <div class="tab" class:active={tab === active} id={"tab-" + tab.id}>
+      <div
+        class="tab"
+        class:active={tab === active}
+        class:pinned={tab.pinned}
+        class:dragging={dragging === tab}
+        id={"tab-" + tab.id}
+      >
         <button
           class="tabname"
           aria-pressed={tab === active}
-          title={tab.path ?? tab.name}
-          onclick={() => select(tab.id)}
+          data-tip={label(tab)}
+          data-hint={tab.path ?? "尚未保存到磁盘"}
+          onpointerdown={(e) => dragTab(e, tab)}
+          onauxclick={(e) => {
+            if (e.button === 1) {
+              e.preventDefault();
+              run("close", tab);
+            }
+          }}
+          onclick={() => {
+            if (!suppress) select(tab.id);
+          }}
           oncontextmenu={(e) => context(e, tab)}
         >
-          <FileText size={14} /><span>{tab.name}</span>
+          {#if tab.pinned}<Pin size={13} />{:else}<FileText size={14} />{/if}<span>{tab.name}</span
+          >{#if suffix.get(tab.id)}<small>· {suffix.get(tab.id)}</small>{/if}
         </button>
+        {#if tab.conflict?.quiet}<button
+            class="warning"
+            data-tip="磁盘冲突尚未处理"
+            aria-label="重新查看文件冲突"
+            onclick={() => {
+              select(tab.id);
+              if (tab.conflict) tab.conflict = { ...tab.conflict, quiet: false };
+            }}><AlertCircle size={14} /></button
+          >{/if}
         <button
           class="close"
+          class:saved={tab.justSaved && !tab.dirty}
           aria-label={"关闭 " + tab.name}
-          title={"关闭 " + tab.name}
+          data-tip={"关闭 " + label(tab)}
+          data-command={tab === active ? "close" : undefined}
           onclick={() => run("close", tab)}
         >
-          {#if tab.dirty}<i></i>{/if}<X size={13} />
+          {#if tab.dirty}<i></i>{/if}{#if tab.justSaved && !tab.dirty}<Check size={14} />{:else}<X
+              size={13}
+            />{/if}
         </button>
       </div>
     {/each}
   </div>
-  <button
-    class="icon"
-    title={"新建文档 " + mod + "N"}
-    aria-label="新建文档"
-    onclick={() => run("draft")}><Plus size={17} /></button
+  <button class="icon" data-command="draft" aria-label="新建文档" onclick={() => run("draft")}
+    ><Plus size={17} /></button
   >
+  {#if tabs.length > 1 || otherFiles.length}<button
+      class="icon"
+      aria-label="全部标签"
+      data-command="tabs"
+      data-hint="按名称或目录搜索所有窗口"
+      onclick={() => run("tabs")}><ChevronDown size={16} /></button
+    >{/if}
   <div class="space" data-tauri-drag-region></div>
-  {#if active}
+  {#if active?.isPdf}
+    <PdfTools
+      tab={active}
+      options={(e) => (menu?.pdf ? (menu = undefined) : context(e, undefined, true))}
+      find={() => (active?.pdfFind ? (active.pdfFind = false) : run("find"))}
+    />
+  {:else if active}
     {#if active.format.kind === "markdown"}
+      {#if !active.editing && !active.split}
+        <button
+          class="icon sheet-switch"
+          aria-label="白纸阅读"
+          aria-pressed={active.whiteSheet}
+          data-tip={active.whiteSheet ? "恢复主题纸色" : "白纸阅读"}
+          data-hint="仅当前标签"
+          onclick={() => run("paper")}><PaperIcon size={16} /></button
+        >
+      {/if}
       <button
         class="icon compact"
-        title="大纲"
+        data-tip="文档大纲"
+        data-command="outline"
         aria-label="大纲"
         aria-pressed={active.outline}
         onclick={() => run("outline")}><ListTree size={17} /></button
@@ -705,36 +1245,56 @@
     <div class="modes">
       <button
         class:chosen={!active.editing && !active.split}
-        title={"阅读 " + mod + "E"}
+        aria-pressed={!active.editing && !active.split}
+        data-tip="阅读"
+        data-command="toggle"
         aria-label="阅读"
-        onclick={() => active && setMode(active, "read")}><BookOpen size={16} /></button
+        onclick={() => active && setMode(active, "read")}
+        ><BookOpen size={16} /><span>阅读</span></button
       >
       <button
         class:chosen={active.editing && !active.split}
-        title={"源码 " + mod + "E"}
+        aria-pressed={active.editing && !active.split}
+        data-tip={active.format.kind === "markdown" ? "编辑 Markdown 源码" : "编辑源码"}
+        data-command="toggle"
         aria-label="源码"
-        onclick={() => active && setMode(active, "edit")}><CodeXml size={17} /></button
+        onclick={() => active && setMode(active, "edit")}
+        ><CodeXml size={17} /><span>编辑</span></button
       >
       {#if active.canSplit}<button
           class:chosen={active.split}
-          title={"双栏分屏 " + mod + "\\"}
+          aria-pressed={active.split}
+          data-command="split"
           aria-label="双栏分屏"
-          onclick={() => run("split")}><Columns2 size={15} /></button
+          onclick={() => run("split")}><Columns2 size={15} /><span>分屏</span></button
         >{/if}
     </div>
   {/if}
+  {#if active && !active.isPdf}<button
+      class="icon quick-find"
+      aria-label="查找"
+      data-command="find"
+      onclick={() => (find ? endFind() : run("find"))}><Search size={16} /></button
+    >{/if}
+  {#if active && available("focusMode")}<button
+      class="icon zen"
+      aria-label={focusMode ? "退出专注阅读" : "专注阅读"}
+      data-command="focusMode"
+      data-hint={focusMode ? "按 Esc 退出" : "移到窗口顶部唤回工具栏"}
+      onclick={() => run("focusMode")}
+      >{#if focusMode}<Minimize2 size={15} />{:else}<Maximize2 size={15} />{/if}</button
+    >{/if}
   <button
-    class="icon compact"
-    title="切换收藏主题"
-    aria-label="切换收藏主题"
-    onclick={() => run("favorites")}><Sparkles size={16} /></button
-  >
-  <button class="icon" title="主题画廊" aria-label="主题画廊" onclick={() => run("gallery")}
-    ><Palette size={17} /></button
+    class="icon palette-icon"
+    data-tip="外观与排版"
+    data-command="gallery"
+    data-hint="主题、收藏与动效 · 所有窗口"
+    aria-label="主题画廊"
+    onclick={() => run("gallery")}><Palette size={17} /></button
   >
   <button
     class="icon more"
-    title="文件菜单"
+    data-tip="更多操作"
     aria-label="文件菜单"
     onclick={(e) => (menu ? (menu = undefined) : context(e))}><Ellipsis size={19} /></button
   >
@@ -748,7 +1308,7 @@
     </div>
   {/if}
 </header>
-<main inert={closing || active?.moving}>
+<main class:immersed={focusMode} inert={closing || active?.moving}>
   {#if active}
     {#key active.id}
       {#if active.conflict && !active.conflict.quiet}
@@ -771,41 +1331,84 @@
       {/if}
       {#if find}<FindBar
           bind:this={bar}
-          bind:query
+          previous={lastSearch}
+          showReplace={() => run("replace")}
           tab={active}
           replace={find === "replace"}
-          close={() => {
-            find = null;
-            focusContent();
-          }}
+          close={endFind}
         />{/if}
       <div class="workspace">
-        <Document tab={active} {report} format={() => run("format")} />
+        {#if active.isPdf}
+          {#key active.revision}
+            {#if !active.moving}
+              {#await import("../reader/PdfReader.svelte")}
+                <p class="pdf-loading">正在打开 PDF…</p>
+              {:then pdf}
+                <pdf.default tab={active} />
+              {:catch error}
+                <p class="pdf-loading">PDF 阅读器加载失败 · {String(error)}</p>
+              {/await}
+            {/if}
+          {/key}
+        {:else}
+          <Document tab={active} {report} format={() => run("format")} />
+        {/if}
       </div>
     {/key}
   {:else}
-    <div class="home">
+    <div class="home" class:hasRecent={historyData.enabled && historyData.items.length > 0}>
       <img src={mark} width="88" height="88" alt="" />
       <h1>MarkPulse</h1>
-      <p>拖入 Markdown 或其他文本文件</p>
+      <p>拖入 Markdown、PDF 或其他文本文件</p>
       <div class="actions">
         <button onclick={() => run("openFile")}
           ><FolderOpen size={18} />打开文件<kbd>{mod}O</kbd></button
         >
         <button onclick={() => run("draft")}><PenLine size={17} />新建文档<kbd>{mod}N</kbd></button>
       </div>
+      <RecentFiles data={historyData} {report} />
     </div>
   {/if}
+  {#if progress != null && active && !active.isPdf && !active.editing && !active.split}<div
+      class="progress-hint"
+    >
+      {progress}%
+    </div>{/if}
 </main>
 {#if menu}
   <div class="menu" style:left={menu.x + "px"} style:top={menu.y + "px"}>
     {#each items as item (item.id)}
       <button
-        class:group={["rename", "html", "detach", "outline", "palette"].includes(item.id)}
+        class:group={[
+          "rename",
+          "save",
+          "html",
+          "find",
+          "detach",
+          "others",
+          "palette",
+          "rotateLeft",
+          "single",
+          "thumbnails",
+        ].includes(item.id)}
+        class:marked={menuTarget && pdfChoice(item.id, menuTarget)}
+        data-tip={!available(item.id, menuTarget)
+          ? ["rename", "reveal", "copyPath"].includes(item.id) && !menuTarget?.path
+            ? "请先保存文档"
+            : ["right", "others"].includes(item.id)
+              ? "没有其他未固定的标签"
+              : "当前操作暂不可用"
+          : undefined}
         disabled={!available(item.id, menu.tab ?? active)}
         onclick={() => run(item.id, menu?.tab ?? active)}
       >
-        {item.title}<kbd>{human(item.keys, mac)}</kbd>
+        {item.id === "pin" && menuTarget?.pinned
+          ? "取消固定"
+          : item.id === "pin"
+            ? "固定标签"
+            : item.title}{#if menuTarget && pdfChoice(item.id, menuTarget)}<Check
+            size={13}
+          />{/if}<kbd>{human(item.keys, mac)}</kbd>
       </button>
     {/each}
   </div>
@@ -814,6 +1417,7 @@
   {#key panel}
     <Panel
       {entries}
+      historyEnabled={historyData.enabled}
       {theme}
       {panel}
       {prefs}
@@ -841,7 +1445,15 @@
 {/if}
 {#if exporting && !notice}<div class="notice" role="status">正在导出 {exporting.name}…</div>{/if}
 {#if notice}
-  <button class="notice" aria-live="polite" onclick={() => (notice = "")}
-    >{notice}<X size={16} /></button
-  >
+  <div class="notice" aria-live="polite">
+    {notice}
+    {#if missingSource}<button
+        onclick={() => {
+          const key = missingSource;
+          notice = "";
+          invoke("reveal_file", { key }).catch(report);
+        }}>{mac ? "在 Finder 中显示原文" : "在资源管理器中显示原文"}</button
+      >{/if}
+    <button aria-label="关闭提示" onclick={() => (notice = "")}><X size={16} /></button>
+  </div>
 {/if}

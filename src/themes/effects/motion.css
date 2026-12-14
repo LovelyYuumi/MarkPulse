@@ -23,7 +23,7 @@
   box-shadow: 0 14px 44px #09102b15;
 }
 [data-effect] .document:not(.split):has(.paper) {
-  max-width: 932px;
+  max-width: calc(var(--width, 760px) + 172px);
   margin: 16px auto;
   width: calc(100% - 32px);
 }

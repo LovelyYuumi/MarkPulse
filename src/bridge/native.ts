@@ -7,9 +7,25 @@ import type { Snapshot, Tab } from "../documents/tab.svelte";
 export const mac = /Mac/.test(navigator.platform);
 export const win = getCurrentWindow();
 export const mod = mac ? "⌘" : "Ctrl+";
+type Link = {
+  anchor?: string;
+  from?: number;
+  position?: import("../documents/navigation").Position;
+};
 export type Mail =
   | {
       type:
+        | "read"
+        | "edit"
+        | "split"
+        | "outline"
+        | "focusMode"
+        | "larger"
+        | "smaller"
+        | "reset"
+        | "gallery"
+        | "find"
+        | "replace"
         | "draft"
         | "openFile"
         | "window"
@@ -25,9 +41,9 @@ export type Mail =
         | "quit"
         | "settings";
     }
-  | { type: "open"; id: number; file: Snapshot }
+  | ({ type: "open"; id: number; file: Snapshot } & Link)
   | { type: "drop"; ids: number[]; x: number; y: number }
-  | { type: "focus" | "moved" | "cancelMove"; id: number }
+  | ({ type: "focus" | "moved" | "cancelMove"; id: number } & Link)
   | { type: "error"; message: string }
   | { type: "receive"; id: number; snapshot: Snapshot };
 

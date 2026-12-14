@@ -23,8 +23,10 @@
     run,
     close,
     available,
+    historyEnabled,
   }: {
     panel: string;
+    historyEnabled: boolean;
     entries: Entry[];
     theme: Theme;
     prefs: Preferences;
@@ -45,7 +47,11 @@
   let results = $derived(
     fuzzy(
       query,
-      entries.filter((e) => available(e.id)),
+      entries.filter(
+        (e) =>
+          available(e.id) &&
+          (panel !== "tabs" || e.id.startsWith("tab-") || e.id.startsWith("remote-")),
+      ),
     ),
   );
   const sections = [
@@ -154,7 +160,7 @@
       close();
       return;
     }
-    if (panel === "palette") {
+    if (panel === "palette" || panel === "tabs") {
       if (e.key === "Enter") {
         e.preventDefault();
         if (results[index]) choose(results[index].id);
@@ -220,7 +226,7 @@
     ? "主题画廊"
     : panel === "settings"
       ? "设置"
-      : panel === "palette"
+      : panel === "palette" || panel === "tabs"
         ? "命令面板"
         : "快捷键速查"}
   oncancel={(e) => {
@@ -232,13 +238,13 @@
   }}
 >
   <div class="panel-body">
-    {#if panel === "palette"}
+    {#if panel === "palette" || panel === "tabs"}
       <div class="query">
         <Search size={19} /><input
           bind:this={search}
           bind:value={query}
           oninput={() => (index = 0)}
-          placeholder="搜索命令、主题或快捷操作"
+          placeholder={panel === "tabs" ? "按文件名或目录切换标签" : "搜索文件、目录、命令或主题"}
           aria-label="搜索命令"
         /><button class="icon" aria-label="关闭" onclick={close}><X size={17} /></button>
       </div>
@@ -246,6 +252,9 @@
         {#each results as item, i (item.id)}
           <button
             class="row"
+            data-tip={item.id.startsWith("tab-") || item.id.startsWith("remote-")
+              ? item.alias.replace(/^标签 tab \d+ |^tab /, "") || undefined
+              : undefined}
             class:highlighted={index === i}
             onpointermove={() => (index = i)}
             onclick={() => choose(item.id)}
@@ -254,7 +263,7 @@
                 style:background={themeById(item.id.slice(6)).paper}
                 style:border-color={themeById(item.id.slice(6)).accent}
               ></i>{:else}<Command size={14} />{/if}
-            {item.title}<kbd>{human(item.keys, mac)}</kbd>
+            <span class="result-title">{item.title}</span><kbd>{human(item.keys, mac)}</kbd>
           </button>
         {:else}<p>没有匹配的命令</p>{/each}
       </div>
@@ -268,6 +277,7 @@
         <button class="icon" aria-label="关闭" onclick={close}><X size={18} /></button>
       </div>
       {#if panel === "gallery"}
+        <div class="scope-note">主题同步到所有窗口 · 白纸阅读仅影响当前标签</div>
         {#each sections as section (section.title)}
           <h3>{section.title}</h3>
           <div class="gallery-grid">
@@ -298,7 +308,7 @@
                 <button
                   aria-label={"收藏" + t.title}
                   aria-pressed={favorite}
-                  title="设为本组快捷收藏"
+                  data-tip="设为本组快捷收藏"
                   class="star"
                   onclick={() => star(t)}
                   ><Star size={15} fill={favorite ? "currentColor" : "none"} /></button
@@ -315,6 +325,17 @@
                 onclick={() => intensity(v.id)}>{v.label}</button
               >{/each}
           </div>
+        </div>
+        <div class="line tools-line">
+          <button
+            class="plain"
+            aria-label="切换收藏主题"
+            data-hint="在简约与特效收藏之间切换"
+            onclick={() => choose("favorites")}>切换收藏主题</button
+          ><button class="plain" onclick={() => choose("effects")}>开启或关闭特效</button><button
+            class="plain"
+            onclick={() => choose("style")}>阅读排版…</button
+          >
         </div>
         <div class="notes">
           方向键预览 · 回车应用 · Esc 取消<span>星标切换两组收藏</span>
@@ -342,6 +363,41 @@
       {:else}
         <h3>阅读</h3>
         <div class="line">
+          最近打开 · 仅此设备
+          <div class="options">
+            <button class:on={historyEnabled} onclick={() => run("history")}
+              >{historyEnabled ? "已开启 · 点击关闭并清除" : "已关闭 · 点击开启"}</button
+            >
+          </div>
+        </div>
+        <div class="line">
+          正文宽度
+          <div class="options">
+            {#each [620, 760, 920] as width, i (width)}<button
+                class:on={prefs.width === width}
+                onclick={() => patch({ width })}>{["窄", "标准", "宽"][i]}</button
+              >{/each}
+          </div>
+        </div>
+        <div class="line">
+          行高
+          <div class="options">
+            {#each [1.5, 1.76, 2] as leading (leading)}<button
+                class:on={prefs.leading === leading}
+                onclick={() => patch({ leading })}>{leading}</button
+              >{/each}
+          </div>
+        </div>
+        <div class="line">
+          段间距
+          <div class="options">
+            {#each [0.55, 0.92, 1.3] as paragraph, i (paragraph)}<button
+                class:on={prefs.paragraph === paragraph}
+                onclick={() => patch({ paragraph })}>{["紧凑", "标准", "宽松"][i]}</button
+              >{/each}
+          </div>
+        </div>
+        <div class="line">
           外观
           <div class="options">
             {#each modes as m (m.id)}<button
@@ -358,9 +414,13 @@
         <div class="line">
           正文字号
           <div class="options">
-            <button onclick={() => run("smaller")}>−</button><button onclick={() => run("reset")}
+            <button data-tip="减小字号" data-command="smaller" onclick={() => run("smaller")}
+              >−</button
+            ><button data-tip="重置字号" data-command="reset" onclick={() => run("reset")}
               >{prefs.font} px</button
-            ><button onclick={() => run("larger")}>＋</button>
+            ><button data-tip="增大字号" data-command="larger" onclick={() => run("larger")}
+              >＋</button
+            >
           </div>
         </div>
         <label class="line"
@@ -413,6 +473,22 @@
 </dialog>
 
 <style>
+  .scope-note {
+    font-size: 12px;
+    color: var(--muted);
+    padding: 0 4px 2px;
+  }
+  .tools-line {
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .result-title {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    min-width: 0;
+  }
+
   dialog {
     border: 1px solid var(--edge);
     padding: 0;
@@ -432,7 +508,8 @@
   dialog.gallery {
     width: min(842px, 95vw);
   }
-  dialog.palette {
+  dialog.palette,
+  dialog.tabs {
     width: min(540px, 94vw);
     margin: 12vh auto auto;
   }
@@ -617,7 +694,8 @@
   input {
     accent-color: var(--accent);
   }
-  .palette .panel-body {
+  .palette .panel-body,
+  .tabs .panel-body {
     padding: 0;
   }
   .query {

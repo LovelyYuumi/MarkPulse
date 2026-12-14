@@ -12,6 +12,15 @@ const native = vi.hoisted(() => ({
   message: vi.fn(),
   listeners: new Map<string, (event: unknown) => void>(),
 }));
+const pdfMock = vi.hoisted(() => ({ destroy: vi.fn(), page: vi.fn() }));
+vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
+  GlobalWorkerOptions: {},
+  TextLayer: class {},
+  getDocument: () => ({
+    promise: Promise.resolve({ numPages: 5, getPage: pdfMock.page }),
+    destroy: pdfMock.destroy,
+  }),
+}));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 vi.mock("@tauri-apps/api/window", () => ({
   getCurrentWindow: () => ({ setTitle: async () => {} }),
@@ -47,11 +56,12 @@ function launch(path: string, text: string) {
       return [{ type: "open", id: 1, file: { path, text } }];
     }
     if (cmd === "mail") return [];
+    if (cmd === "pdf_bytes") return new ArrayBuffer(20);
     if (cmd === "update_preferences") return args.patch;
     if (cmd === "preferences") return {};
   });
   app = mount(App, { target: document.body });
-  return vi.waitFor(() => expect(document.querySelector(".document")).toBeTruthy());
+  return vi.waitFor(() => expect(document.querySelector(".document,.pdf-view")).toBeTruthy());
 }
 beforeEach(() => {
   native.invoke.mockReset();
@@ -65,6 +75,7 @@ beforeEach(() => {
     "ResizeObserver",
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   );
@@ -72,6 +83,7 @@ beforeEach(() => {
     "IntersectionObserver",
     class {
       observe() {}
+      unobserve() {}
       disconnect() {}
     },
   );
@@ -204,6 +216,8 @@ it("unmounts the effect host on blur and when returning to Paper White", async (
   let focused = true;
   vi.spyOn(document, "hasFocus").mockImplementation(() => focused);
   await launch("demo.md", "# Heading");
+  click("主题画廊");
+  await tick();
   click("切换收藏主题");
   await vi.waitFor(() => expect(document.querySelector(".atmosphere")).toBeTruthy());
   focused = false;
@@ -213,6 +227,8 @@ it("unmounts the effect host on blur and when returning to Paper White", async (
   focused = true;
   window.dispatchEvent(new Event("focus"));
   await vi.waitFor(() => expect(document.querySelector(".atmosphere")).toBeTruthy());
+  click("主题画廊");
+  await tick();
   click("切换收藏主题");
   await vi.waitFor(() => expect(document.querySelector(".atmosphere")).toBeNull());
   expect(root().dataset.theme).toBe("white");
@@ -381,4 +397,233 @@ it("edits large documents at multiple ranges, immediately splits and restores th
   undo(view);
   await tick();
   expect(document.querySelector(".close i")).toBeNull();
+});
+
+describe("Preview-style reading", () => {
+  it("can temporarily use a white sheet without changing theme or editor content", async () => {
+    await launch("/tmp/diary.md", "# Reading");
+    click("白纸阅读");
+    await tick();
+    expect(document.querySelector(".white-sheet h1")?.textContent).toBe("Reading");
+    expect(native.invoke).not.toHaveBeenCalledWith("update_preferences", expect.anything());
+    click("白纸阅读");
+    await tick();
+    expect(document.querySelector(".white-sheet")).toBeNull();
+    expect(document.querySelector(".close i")).toBeNull();
+  });
+  it("blocks PDF mutations, navigates, searches across pages and disposes the document", async () => {
+    pdfMock.page.mockImplementation(async (n: number) => ({
+      getViewport: () => ({ width: 800, height: 1200 }),
+      getTextContent: async () => ({ items: [{ str: n === 4 ? "Lakeside" : "other" }] }),
+    }));
+    await launch("/tmp/diary.PDF", "");
+    await vi.waitFor(() => expect(document.querySelectorAll(".pdf-page")).toHaveLength(5));
+    expect(native.invoke).toHaveBeenCalledWith("pdf_bytes", { key: 1 });
+    expect(document.querySelector('[aria-label="源码"]')).toBeNull();
+    key("KeyE", "e");
+    key("KeyS", "s");
+    key("KeyH", "h");
+    key("Backslash", "\\");
+    await tick();
+    expect(document.querySelector(".cm-editor,.findbar")).toBeNull();
+    expect(native.invoke.mock.calls.some(([c]) => c === "save")).toBe(false);
+    click("下一页");
+    await tick();
+    const page = () => document.querySelector<HTMLInputElement>('[aria-label="页码"]')!.value;
+    expect(page()).toBe("2");
+    click("适合整页");
+    await tick();
+    expect(document.querySelector('[aria-label="适合宽度"]')).toBeTruthy();
+    key("KeyF", "f");
+    await tick();
+    const input = document.querySelector<HTMLInputElement>(".pdf-find input")!;
+    input.value = "lakeside";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    await vi.waitFor(() => expect(page()).toBe("4"));
+    key("KeyW", "w");
+    await vi.waitFor(() => expect(pdfMock.destroy).toHaveBeenCalled());
+  });
+  it("moves a PDF as a read-only tab with page, zoom and sidebar state", () => {
+    const tab = new Tab(4, { path: "Book.pdf", editing: true, split: true });
+    tab.pdfPage = 4;
+    tab.pdfZoom = 1.25;
+    tab.pdfSidebar = true;
+    const restored = new Tab(tab.id, tab.snapshot());
+    expect(restored.isPdf).toBe(true);
+    expect(restored.split || restored.editing || restored.canSplit).toBe(false);
+    expect(restored.pdfPage).toBe(4);
+    expect(restored.pdfZoom).toBe(1.25);
+    expect(restored.pdfSidebar).toBe(true);
+  });
+});
+
+it("releases offscreen PDF pixels and ignores late work after leaving the viewport", async () => {
+  const { observePages } = await import("../src/reader/pdfSurface");
+  let visible: (state: boolean) => void = () => {};
+  const node = document.createElement("div");
+  const reader = document.createElement("div");
+  reader.className = "pdf-scroll";
+  reader.append(node);
+  document.body.append(reader);
+  const disconnect = vi.fn();
+  vi.stubGlobal(
+    "IntersectionObserver",
+    class {
+      constructor(cb: (entries: { target: Element; isIntersecting: boolean }[]) => void) {
+        visible = (state) => cb([{ target: node, isIntersecting: state }]);
+      }
+      observe() {}
+      unobserve() {}
+      disconnect = disconnect;
+    },
+  );
+  const cleanup = vi.fn();
+  const getPage = vi.fn(async () => ({
+    getViewport: () => ({ width: 132, height: 180 }),
+    render: () => ({ cancel: vi.fn(), promise: Promise.resolve() }),
+    cleanup,
+  }));
+  const { surface } = observePages();
+  const view = surface(node, {
+    page: 1,
+    scale: 1,
+    thumb: true,
+    measured: vi.fn(),
+    ready: vi.fn(),
+    pdf: { getPage } as unknown as import("pdfjs-dist").PDFDocumentProxy,
+  });
+  expect(getPage).not.toHaveBeenCalled();
+  visible(true);
+  await vi.waitFor(() => expect(node.querySelector("canvas")).toBeTruthy());
+  const bitmap = node.querySelector("canvas")!;
+  visible(false);
+  expect(cleanup).toHaveBeenCalled();
+  expect(bitmap.width).toBe(0);
+  expect(node.children).toHaveLength(0);
+  visible(true);
+  visible(false);
+  await tick();
+  expect(node.children).toHaveLength(0);
+  view.destroy();
+  expect(disconnect).toHaveBeenCalled();
+});
+
+describe("reading workflows", () => {
+  const inputText = async (field: HTMLInputElement, value: string) => {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    await tick();
+    await tick();
+  };
+  it("positions insertion after a reading hit at line 103 without selecting or deleting it", async () => {
+    const { EditorView } = await import("@codemirror/view");
+    const text = "# North\n" + "\n".repeat(101) + "LastStop 17";
+    await launch("/North/README.md", text);
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+      () => [new DOMRect()] as unknown as DOMRectList,
+    );
+    key("KeyF", "f");
+    await tick();
+    await inputText(document.querySelector(".findbar input")!, "LastStop");
+    expect(document.querySelector(".findbar small")?.textContent).toContain("1 / 1");
+    key("Escape", "Escape", { ctrlKey: false });
+    await tick();
+    key("KeyE", "e");
+    await vi.waitFor(() => expect(document.querySelector(".cm-editor")).toBeTruthy());
+    const view = EditorView.findFromDOM(document.querySelector(".cm-editor")!)!;
+    const { head, empty } = view.state.selection.main;
+    expect(empty).toBe(true);
+    expect(view.state.doc.lineAt(head).number).toBe(103);
+    view.dispatch(view.state.replaceSelection("UXCHECK"));
+    expect(view.state.doc.line(1).text).toBe("# North");
+    expect(view.state.doc.line(103).text).toBe("LastStopUXCHECK 17");
+    expect((await import("@codemirror/commands")).undo(view)).toBe(true);
+    expect(view.state.doc.toString()).toBe(text);
+  });
+  it("keeps each query local and resolves duplicate names in the switcher", async () => {
+    await launch("/North/README.md", "# North");
+    key("KeyF", "f");
+    await tick();
+    await inputText(document.querySelector(".findbar input")!, "LastStop");
+    native.invoke.mockResolvedValueOnce([
+      { type: "open", id: 2, file: { path: "/South/README.md", text: "# South" } },
+    ]);
+    native.listeners.get("mail")?.({});
+    await vi.waitFor(() => expect(document.querySelectorAll(".tab")).toHaveLength(2));
+    expect(
+      Array.from(document.querySelectorAll(".tab small"), (n) => n.textContent?.trim()),
+    ).toEqual(["· North", "· South"]);
+    key("KeyF", "f");
+    await tick();
+    expect(document.querySelector<HTMLInputElement>(".findbar input")?.value).toBe("");
+    click("复用上次查找");
+    await tick();
+    expect(document.querySelector<HTMLInputElement>(".findbar input")?.value).toBe("LastStop");
+    key("Escape", "Escape", { ctrlKey: false });
+    key("KeyK", "k");
+    await tick();
+    await inputText(document.querySelector(".query input")!, "North");
+    expect(document.querySelector(".highlighted")?.textContent).toContain("North");
+    key("Enter", "Enter", { ctrlKey: false });
+    await tick();
+    expect(document.querySelector(".reader h1")?.textContent).toBe("North");
+  });
+  it("displays quick keyboard-aware hints and clears them on scrolling and blur", async () => {
+    await launch("file.md", "# Doc");
+    vi.useFakeTimers();
+    try {
+      const hover = (query: string) =>
+        document
+          .querySelector(query)!
+          .dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+      hover(".quick-find");
+      vi.advanceTimersByTime(179);
+      expect(document.querySelector(".mp-tip")).toBeNull();
+      vi.advanceTimersByTime(1);
+      expect(document.querySelector(".mp-tip kbd")?.textContent).toBe("Ctrl+F");
+      hover(".zen");
+      vi.advanceTimersByTime(50);
+      expect(document.querySelector(".mp-tip")?.textContent).toContain("专注阅读");
+      document.querySelector(".reader")!.dispatchEvent(new Event("scroll"));
+      expect(document.querySelector(".mp-tip")).toBeNull();
+      hover(".tabname");
+      vi.advanceTimersByTime(200);
+      expect(document.querySelector(".mp-tip small")?.textContent).toBe("file.md");
+      window.dispatchEvent(new Event("blur"));
+      expect(document.querySelector(".mp-tip")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("preserves a PDF position and view options without serializing text", async () => {
+    const { position, restore, names } = await import("../src/documents/navigation");
+    const tab = new Tab(1, { path: "a.pdf" });
+    tab.pdfPage = 4;
+    tab.pdfZoom = 1.5;
+    tab.pdfOffset = 0.37;
+    tab.layout = 2;
+    tab.bookmarks = true;
+    tab.rotation = 90;
+    const pos = position(tab);
+    const reopened = new Tab(2, { path: "a.pdf" });
+    restore(reopened, pos);
+    expect(position(reopened)).toEqual(pos);
+    expect(pos).not.toHaveProperty("text");
+    expect(
+      names([
+        { id: 1, path: "a/shared/doc.md" },
+        { id: 2, path: "b/shared/doc.md" },
+        { id: 3, path: "c/doc.md" },
+      ]).get(1),
+    ).toBe("a/shared");
+  });
+  it("opens a local document with its decoded title through the owning tab", async () => {
+    await launch("/North/README.md", "[路线](路线%201.md#出发)");
+    document.querySelector<HTMLAnchorElement>(".reader a")!.click();
+    expect(native.invoke).toHaveBeenCalledWith("open_link", {
+      key: 1,
+      relative: "路线 1.md",
+      anchor: "出发",
+    });
+  });
 });

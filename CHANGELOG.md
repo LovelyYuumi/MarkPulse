@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.2 · 2026-12-14
+
+- Align the source caret to reading selections and search hits, keep queries per tab and follow the active heading.
+- Disambiguate file names, switch across windows, pin and reorder tabs, and follow relative document links.
+- Resume reading from recent files or closed tabs. Clear or disable local history in Settings.
+- Added focus mode, typography controls, responsive shortcuts and theme-aware hints.
+- Added PDF rotation, pinch zoom, bookmarks and single, continuous and two-page layouts.
+
+- Read local PDFs using a lazy-loaded viewer with thumbnails, page navigation, zoom, search and selectable text.
+- Added a per-tab white sheet for Markdown reading and restored title bar double-click to maximize and restore.
+
 ## 0.1.0 · 2026-12-12
 
 ### Added

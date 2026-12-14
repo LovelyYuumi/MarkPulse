@@ -89,10 +89,12 @@ pub async fn rename_file(
 ) -> Result<PathBuf> {
     let (from, to) = lock(&state.books).rename(window.label(), key, &name)?;
     for stack in lock(&state.closed).values_mut() {
-        for path in stack.iter_mut().filter(|p| **p == from) {
-            *path = to.clone();
+        for path in stack.iter_mut().filter(|p| p.path == from) {
+            path.path = to.clone();
         }
     }
+    crate::library::renamed(window.app_handle(), &from, &to);
+    crate::documents_changed(window.app_handle());
     monitor::refresh(window.app_handle());
     Ok(to)
 }

@@ -70,7 +70,7 @@ svg {
   stroke-width: 1.7;
 }
 header,
-.tabs,
+header .tabs,
 .tab,
 .modes,
 .system,
@@ -83,7 +83,7 @@ header {
   border-bottom: 1px solid var(--edge);
   height: 46px;
   padding: 0 0 0 9px;
-  gap: 5px;
+  gap: 7px;
   user-select: none;
 }
 header.mac {
@@ -91,17 +91,17 @@ header.mac {
 }
 .space {
   flex: 1;
-  min-width: 15px;
+  min-width: 36px;
   height: 100%;
 }
-.tabs {
+header .tabs {
   overflow: auto;
   scrollbar-width: none;
   max-width: 100%;
   height: 100%;
   gap: 2px;
 }
-.tabs::-webkit-scrollbar {
+header .tabs::-webkit-scrollbar {
   display: none;
 }
 .tab {
@@ -162,13 +162,14 @@ header.mac {
 .icon {
   width: 29px;
   height: 29px;
-  border-radius: 7px;
+  border-radius: 16px;
   flex: none;
   color: var(--muted);
 }
 .modes {
-  padding: 2px;
-  border-radius: 8px;
+  padding: 3px;
+  border-radius: 16px;
+  gap: 2px;
   background: var(--hover);
 }
 .modes button {
@@ -433,5 +434,364 @@ button[aria-pressed="true"].icon {
   }
   .tabname svg {
     display: none;
+  }
+}
+
+/* Keep the page and the surrounding window visually separate in reading mode. */
+:root {
+  --desk: color-mix(in srgb, var(--ink) 11%, var(--paper));
+  --sheet-shadow: 0 1px 3px #1119261c, 0 4px 16px #1017220c, 0 0 0 0.5px #151b2221;
+}
+:root[data-theme="midnight"] {
+  --desk: #08090b;
+}
+:root:not([data-effect]) .document:not(.split) .markdown-reader {
+  background: var(--desk);
+  padding: 16px;
+  scrollbar-gutter: auto;
+}
+:root:not([data-effect]) .document:not(.split) .markdown-reader .paper {
+  width: min(100%, calc(var(--width, 760px) + 128px));
+  padding: clamp(36px, 5.8vw, 68px) clamp(24px, 6vw, 64px) clamp(64px, 11vh, 108px);
+  background: var(--paper);
+  min-height: 100%;
+  box-shadow: var(--sheet-shadow);
+}
+.markdown-reader .paper {
+  font-family:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+.markdown-reader .paper :is(h1, h2, h3) {
+  letter-spacing: -0.018em;
+  line-height: 1.4;
+}
+.markdown-reader .paper .yaml {
+  margin-bottom: 2em;
+}
+.markdown-reader .paper blockquote {
+  border-radius: 0 4px 4px 0;
+}
+.pdf-loading {
+  margin: auto;
+  color: var(--muted);
+  padding: 20px;
+}
+@media (max-width: 780px) {
+  .pdfbar .palette-icon,
+  .pdfbar .compact {
+    display: none;
+  }
+  .space {
+    min-width: 20px;
+  }
+}
+@media (max-width: 620px) {
+  header {
+    gap: 2px;
+  }
+  .space {
+    min-width: 12px;
+  }
+  .pdfbar:not(.mac) .system button {
+    width: 28px;
+  }
+  .pdfbar .tab {
+    min-width: 76px;
+  }
+  :root:not([data-effect]) .document:not(.split) .markdown-reader {
+    padding: 9px;
+  }
+}
+
+.markdown-reader.white-sheet {
+  --desk: #dfe2e6;
+}
+@media (prefers-color-scheme: dark) {
+  .markdown-reader.white-sheet {
+    --desk: #25292d;
+  }
+}
+.markdown-reader.white-sheet .paper {
+  color-scheme: light;
+  --paper: #fff;
+  --ink: #20252c;
+  --muted: #535b66;
+  --accent: #125dbf;
+  --edge: #d9dde2;
+  --tint: #f0f5fa;
+  --soft: #f5f6f8;
+  --selection: #b6d8ff;
+  --code: #964556;
+  --string: #16634c;
+  --keyword: #7039a0;
+  color: var(--ink);
+}
+.markdown-reader.white-sheet .paper :is(h1, h2, h3) {
+  font-weight: 700;
+}
+.markdown-reader.white-sheet .paper .yaml {
+  margin-bottom: 1.65em;
+}
+
+/* One shared, out-of-flow hint, also used inside native modal dialogs. */
+.mp-tip {
+  position: fixed;
+  pointer-events: none;
+  user-select: none;
+  z-index: 1000;
+  background: color-mix(in srgb, var(--ink) 96%, var(--paper));
+  color: var(--paper);
+  font:
+    510 12.5px/1.45 -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif;
+  padding: 7px 11px;
+  border-radius: 9px;
+  max-width: min(365px, calc(100vw - 16px));
+  box-shadow:
+    0 4px 18px #090e2026,
+    0 1px 3px #090e2014,
+    inset 0 0 0 1px #80808030;
+  overflow-wrap: anywhere;
+  text-align: left;
+  white-space: normal;
+}
+.mp-tip::before {
+  position: absolute;
+  content: "";
+  width: 8px;
+  height: 8px;
+  top: -3px;
+  background: inherit;
+  left: calc(var(--tip-x) - 4px);
+  transform: rotate(45deg);
+  border-radius: 1.5px;
+}
+.mp-tip.above::before {
+  top: auto;
+  bottom: -3px;
+}
+.mp-tip > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mp-tip kbd {
+  padding: 1px 5px;
+  font-size: 11px;
+  line-height: 1.5;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 13%, transparent);
+  opacity: 0.96;
+  white-space: nowrap;
+}
+.mp-tip small {
+  display: block;
+  margin-top: 3px;
+  opacity: 0.79;
+  font-size: 11.5px;
+  font-weight: 400;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .mp-tip {
+    animation: hintIn 85ms ease-out;
+  }
+  @keyframes hintIn {
+    from {
+      opacity: 0.4;
+      translate: 0 2px;
+    }
+  }
+  header.immersed {
+    transition: transform 0.16s ease;
+  }
+}
+header .tabs {
+  min-width: 0;
+  overscroll-behavior-x: contain;
+}
+.tab:has(small) {
+  min-width: min(188px, 100%);
+  max-width: 245px;
+}
+.tabname {
+  gap: 5px;
+}
+.tabname small {
+  font-size: 12px;
+  white-space: nowrap;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex-shrink: 0;
+  max-width: 52%;
+}
+.tab.active small,
+.tab.pinned .tabname svg {
+  color: var(--accent);
+}
+.tab.dragging {
+  cursor: grabbing;
+  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--tint);
+}
+.tab.dragging * {
+  cursor: grabbing;
+}
+.tab .warning {
+  color: var(--code);
+  padding: 2px;
+  border-radius: 5px;
+}
+.close.saved:not(:hover) {
+  color: var(--string);
+}
+.close.saved:hover svg {
+  display: none;
+}
+.close.saved:hover:after {
+  content: "×";
+  font-size: 17px;
+}
+.modes {
+  flex: none;
+}
+.modes button {
+  border-radius: 13px;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.modes span {
+  display: none;
+}
+@media (min-width: 960px) {
+  .modes button {
+    width: auto;
+    padding: 0 11px;
+  }
+  .modes span {
+    display: inline;
+  }
+}
+@media (max-width: 830px) {
+  .zen {
+    display: none;
+  }
+  header {
+    gap: 4px;
+  }
+}
+@media (max-width: 710px) {
+  .quick-find,
+  .palette-icon {
+    display: none;
+  }
+  header {
+    gap: 2px;
+  }
+}
+@media (max-width: 560px) {
+  .sheet-switch {
+    display: none;
+  }
+  header .space {
+    min-width: 14px;
+  }
+}
+header.immersed {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 9;
+  transform: translateY(-100%);
+}
+header.immersed.revealed,
+header.immersed:focus-within {
+  transform: none;
+  box-shadow: 0 3px 10px #070c1c15;
+}
+main.immersed {
+  height: 100vh;
+}
+.progress-hint {
+  pointer-events: none;
+  position: absolute;
+  bottom: 16px;
+  right: 20px;
+  border: 1px solid var(--edge);
+  background: var(--paper);
+  box-shadow: 0 2px 12px #111a2f11;
+  color: var(--muted);
+  border-radius: 18px;
+  min-width: 48px;
+  text-align: center;
+  padding: 5px 9px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.home.hasRecent {
+  top: 50%;
+  max-height: 100%;
+  overflow: auto;
+  padding: 22px 10px;
+}
+.home.hasRecent img {
+  width: 62px;
+  height: 62px;
+}
+.home.hasRecent h1 {
+  font-size: 28px;
+}
+.home.hasRecent p {
+  margin: 9px 0 20px;
+}
+@media (max-height: 610px) {
+  .home.hasRecent img,
+  .home.hasRecent p {
+    display: none;
+  }
+  .home.hasRecent h1 {
+    margin-bottom: 14px;
+    font-size: 23px;
+  }
+}
+.menu .group:first-child {
+  margin: 0;
+}
+.menu .group:first-child:before {
+  display: none;
+}
+.menu button.marked {
+  background: var(--tint);
+  color: var(--accent);
+}
+.notice {
+  display: flex;
+  align-items: center;
+  max-width: min(90vw, 690px);
+}
+.notice button {
+  flex: none;
+  padding: 4px;
+  border-radius: 6px;
+}
+.notice button:hover {
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+.cm-content .reading-hit {
+  background: var(--selection);
+  border-radius: 3px;
+}
+.tab.active:not(:has(small)) {
+  min-width: min(158px, 100%);
+}
+@media (max-width: 620px) {
+  .tab.active:not(:has(small)) {
+    min-width: min(113px, 100%);
   }
 }

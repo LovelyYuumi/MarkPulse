@@ -17,6 +17,7 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\.tsv\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.xml\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
         <RegistryValue Root="HKMU" Key="Software\Classes\.ini\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\.pdf\OpenWithProgids" Name="MarkPulse.Text" Type="string" Value="" />
       </Component>
     </DirectoryRef>
   </Fragment>

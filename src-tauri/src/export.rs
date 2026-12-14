@@ -62,7 +62,7 @@ pub async fn export_document(
         "pdf" => "pdf",
         _ => return Err("不支持的导出格式".into()),
     };
-    let original = lock(&state.books).path(window.label(), key)?;
+    let original = lock(&state.books).editable_path(window.label(), key)?;
     let mut picker = window
         .dialog()
         .file()

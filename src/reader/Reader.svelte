@@ -3,6 +3,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import type { Tab } from "../documents/tab.svelte";
+  import { anchorForHash } from "../documents/navigation";
   import { render } from "./render";
   let {
     tab,
@@ -31,16 +32,32 @@
     if (!link) return;
     event.preventDefault();
     const href = link.getAttribute("href") ?? "";
-    if (href.startsWith("#")) {
-      const hash = decodeURIComponent(href.slice(1));
-      const heading = [...article.querySelectorAll("h1,h2,h3,h4,h5,h6")].find(
-        (h) => h.textContent?.toLowerCase().replace(/\s+/g, "-") === hash,
-      );
-      (document.getElementById(hash) ?? heading)?.scrollIntoView();
-    } else if (/^https?:\/\/|^mailto:/i.test(href)) {
+    if (/^https?:\/\/|^mailto:/i.test(href)) {
       openUrl(href).catch(report);
-    } else report("请从文件菜单打开本地链接。");
+      return;
+    }
+    try {
+      const [path, ...parts] = href.split("#");
+      const anchor = decodeURIComponent(parts.join("#"));
+      if (!path) {
+        if (!anchorForHash(article, anchor)) report("没有找到对应标题。");
+        return;
+      }
+      invoke("open_link", { key: tab.id, relative: decodeURIComponent(path), anchor }).catch(
+        report,
+      );
+    } catch {
+      report("无法识别链接地址。");
+    }
   }
+  $effect(() => {
+    const target = tab.hash;
+    if (!target || !html) return;
+    tab.hash = "";
+    requestAnimationFrame(() => {
+      if (article?.isConnected && !anchorForHash(article, target)) report("没有找到对应标题。");
+    });
+  });
 
   onMount(() => {
     article.addEventListener("click", activate);
@@ -110,7 +127,8 @@
 </script>
 
 <article
-  class="reader"
+  class="reader markdown-reader"
+  class:white-sheet={tab.whiteSheet && !tab.split}
   bind:this={article}
   tabindex="-1"
   onscroll={() => (tab.readTop = article.scrollTop)}

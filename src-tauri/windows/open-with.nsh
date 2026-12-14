@@ -14,6 +14,7 @@
   WriteRegStr SHCTX "Software\Classes\.tsv\OpenWithProgids" "MarkPulse.Text" ""
   WriteRegStr SHCTX "Software\Classes\.xml\OpenWithProgids" "MarkPulse.Text" ""
   WriteRegStr SHCTX "Software\Classes\.ini\OpenWithProgids" "MarkPulse.Text" ""
+  WriteRegStr SHCTX "Software\Classes\.pdf\OpenWithProgids" "MarkPulse.Text" ""
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
@@ -28,5 +29,6 @@
   DeleteRegValue SHCTX "Software\Classes\.tsv\OpenWithProgids" "MarkPulse.Text"
   DeleteRegValue SHCTX "Software\Classes\.xml\OpenWithProgids" "MarkPulse.Text"
   DeleteRegValue SHCTX "Software\Classes\.ini\OpenWithProgids" "MarkPulse.Text"
+  DeleteRegValue SHCTX "Software\Classes\.pdf\OpenWithProgids" "MarkPulse.Text"
   DeleteRegKey SHCTX "Software\Classes\MarkPulse.Text"
 !macroend

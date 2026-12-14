@@ -72,7 +72,7 @@ pub async fn insert_image(
     drop_id: u64,
 ) -> Result<String> {
     let document = lock(&state.books)
-        .path(window.label(), key)?
+        .editable_path(window.label(), key)?
         .ok_or("请先保存文档")?;
     let path = lock(&state.images)
         .remove(&(window.label().to_string(), drop_id))
@@ -92,7 +92,7 @@ pub async fn paste_image(
         .and_then(|h| h.to_str().ok()?.parse().ok())
         .ok_or("缺少文档标识")?;
     let path = lock(&state.books)
-        .path(window.label(), key)?
+        .editable_path(window.label(), key)?
         .ok_or("请先保存文档")?;
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err("缺少图片数据".into());

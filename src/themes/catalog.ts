@@ -117,6 +117,9 @@ export interface Preferences {
   intensity: Intensity;
   motion: "full" | "light";
   font: number;
+  width: number;
+  leading: number;
+  paragraph: number;
   jk: boolean;
   tray: boolean;
   shortcut: string;
@@ -133,6 +136,9 @@ export const defaults: Preferences = {
   intensity: "full",
   motion: "full",
   font: 17,
+  width: 760,
+  leading: 1.76,
+  paragraph: 0.92,
   jk: false,
   tray: false,
   shortcut: "Alt+Shift+KeyM",

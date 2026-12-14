@@ -3,7 +3,7 @@ import { message } from "@tauri-apps/plugin-dialog";
 import type { Tab } from "./tab.svelte";
 
 export async function inspectDisk(tab: Tab, manual = false) {
-  if (!tab.path || tab.saving || tab.moving) return;
+  if (tab.isPdf || !tab.path || tab.saving || tab.moving) return;
   const request = ++tab.checking;
   const path = tab.path;
   const change = await invoke<Tab["conflict"]>("disk_change", { key: tab.id });
@@ -48,6 +48,8 @@ export async function applyExternal(tab: Tab, change = tab.conflict) {
       return;
     }
     tab.sourceTop = tab.view?.scrollDOM.scrollTop ?? tab.sourceTop;
+    tab.seek = undefined;
+    tab.pendingCursor = undefined;
     tab.text = tab.saved;
     tab.history = undefined;
     tab.editor = undefined;

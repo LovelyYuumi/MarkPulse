@@ -31,6 +31,7 @@ export function documentFormat(path: string | null) {
   const ext = name.includes(".") ? name.slice(name.lastIndexOf(".") + 1) : "";
   if (path === null || ["md", "markdown", "mdown", "mkd"].includes(ext))
     return { kind: "markdown", language: "markdown" } as const;
+  if (ext === "pdf") return { kind: "pdf", language: "text" } as const;
   if (ext === "csv" || ext === "tsv") return { kind: "csv", language: "text" } as const;
   if (ext === "json" || ext === "jsonc") return { kind: "json", language: ext } as const;
   if (name.startsWith(".env.")) return { kind: "code", language: "ini" } as const;

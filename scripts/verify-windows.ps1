@@ -13,7 +13,7 @@ function Check-Installation {
     if ($command -notmatch '^"([^"]+\.exe)" "%1"$') { throw 'Unexpected open command' }
     $exe = $Matches[1]
     if (-not (Test-Path -LiteralPath $exe)) { throw 'Missing application' }
-    foreach ($ext in 'txt','log','json','csv') {
+    foreach ($ext in 'txt','log','json','csv','pdf') {
         $assoc = Get-Item -LiteralPath "Registry::HKEY_CLASSES_ROOT\.$ext\OpenWithProgids"
         if ('MarkPulse.Text' -notin $assoc.GetValueNames()) { throw "Missing .$ext handler" }
     }

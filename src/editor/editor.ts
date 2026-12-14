@@ -1,6 +1,7 @@
 import { Compartment, EditorState } from "@codemirror/state";
 import {
   EditorView,
+  Decoration,
   keymap,
   drawSelection,
   highlightActiveLine,
@@ -21,6 +22,7 @@ import { tags } from "@lezer/highlight";
 import type { Tab } from "../documents/tab.svelte";
 
 const languageSlot = new Compartment();
+const readingHit = new Compartment();
 const fields = { history: historyField };
 const colors = HighlightStyle.define([
   { tag: [tags.keyword, tags.typeName, tags.tagName], color: "var(--accent)" },
@@ -41,6 +43,7 @@ const extensions = [
   bracketMatching(),
   EditorView.lineWrapping,
   languageSlot.of([]),
+  readingHit.of([]),
   syntaxHighlighting(colors),
   keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
   EditorView.contentAttributes.of({ "aria-label": "文档源码", spellcheck: "false" }),
@@ -100,13 +103,34 @@ export function mountEditor(parent: HTMLElement, tab: Tab) {
   view.scrollDOM.scrollTop = tab.sourceTop;
   if (!document.querySelector(".findbar,dialog[open]")) view.focus();
   let generation = 0;
+  let flashTimer: ReturnType<typeof setTimeout> | undefined;
+  function clearFlash() {
+    if (!flashTimer) return;
+    clearTimeout(flashTimer);
+    flashTimer = undefined;
+    view.dispatch({ effects: readingHit.reconfigure([]) });
+  }
   return {
+    flash(from: number, to: number) {
+      if (from < 0 || from >= to) return;
+      const hit = Decoration.mark({ class: "reading-hit" }).range(from, to);
+      const initial = view.state.doc;
+      view.dispatch({
+        effects: readingHit.reconfigure(
+          EditorView.decorations.compute(["doc"], (state) =>
+            state.doc === initial ? Decoration.set([hit]) : Decoration.none,
+          ),
+        ),
+      });
+      flashTimer = setTimeout(clearFlash, 950);
+    },
     async setLanguage(language: Language) {
       const request = ++generation;
       const extension = await loadLanguage(language);
       if (request === generation) view.dispatch({ effects: languageSlot.reconfigure(extension) });
     },
     destroy() {
+      clearFlash();
       generation++;
       tab.sourceTop = view.scrollDOM.scrollTop;
       if (tab.text === view.state.doc.toString()) tab.editor = view.state;

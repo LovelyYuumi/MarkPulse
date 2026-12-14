@@ -19,7 +19,7 @@ pub fn id() -> u64 {
 pub struct Workspace {
     pub books: Mutex<Books>,
     pub images: Mutex<HashMap<(String, u64), PathBuf>>,
-    pub closed: Mutex<HashMap<String, Vec<PathBuf>>>,
+    pub closed: Mutex<HashMap<String, Vec<crate::library::Visit>>>,
     pub inbox: Mutex<HashMap<String, Vec<Value>>>,
     pub recent: Mutex<Vec<String>>,
     pub startup: Mutex<Vec<PathBuf>>,
@@ -33,7 +33,28 @@ pub struct Books {
 
 struct Document {
     owner: String,
-    file: Option<FileInfo>,
+    source: Source,
+}
+
+enum Source {
+    Text(Option<FileInfo>),
+    Pdf(PathBuf),
+}
+
+impl Document {
+    fn path(&self) -> Option<&PathBuf> {
+        match &self.source {
+            Source::Text(file) => file.as_ref().map(|f| &f.path),
+            Source::Pdf(path) => Some(path),
+        }
+    }
+
+    fn text(&self) -> Result<Option<&FileInfo>> {
+        match &self.source {
+            Source::Text(file) => Ok(file.as_ref()),
+            Source::Pdf(_) => Err("PDF 为只读文档。".into()),
+        }
+    }
 }
 
 pub fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -43,9 +64,8 @@ pub fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
 impl Books {
     pub fn find(&self, path: &Path) -> Option<(String, u64)> {
         self.docs.iter().find_map(|(&id, doc)| {
-            doc.file
-                .as_ref()
-                .filter(|file| same(&file.path, path))
+            doc.path()
+                .filter(|file| same(file, path))
                 .map(|_| (doc.owner.clone(), id))
         })
     }
@@ -56,46 +76,67 @@ impl Books {
             .ok_or("文档已关闭或移至其他窗口".into())
     }
     pub fn path(&self, label: &str, id: u64) -> Result<Option<PathBuf>> {
-        Ok(self.owned(label, id)?.file.as_ref().map(|f| f.path.clone()))
+        Ok(self.owned(label, id)?.path().cloned())
     }
-    pub fn new_tab(&mut self, label: &str, file: Option<FileInfo>) -> u64 {
+    pub fn pdf_path(&self, label: &str, id: u64) -> Result<PathBuf> {
+        match &self.owned(label, id)?.source {
+            Source::Pdf(path) => Ok(path.clone()),
+            _ => Err("当前标签不是 PDF。".into()),
+        }
+    }
+    pub fn editable_path(&self, label: &str, id: u64) -> Result<Option<PathBuf>> {
+        Ok(self.owned(label, id)?.text()?.map(|file| file.path.clone()))
+    }
+    pub fn draft(&mut self, label: &str) -> u64 {
+        self.new_tab(label, Source::Text(None))
+    }
+    fn new_tab(&mut self, label: &str, source: Source) -> u64 {
         let key = id();
         self.docs.insert(
             key,
             Document {
                 owner: label.to_owned(),
-                file,
+                source,
             },
         );
         key
     }
     pub fn open(&mut self, label: &str, path: &Path) -> Result<(String, Value)> {
-        let path = canonical(path)?;
+        let pdf = crate::pdf_input::is_pdf(path);
+        let path = if pdf {
+            crate::pdf_input::validate(path)?
+        } else {
+            canonical(path)?
+        };
         if let Some((owner, key)) = self.find(&path) {
             return Ok((owner, json!({"type":"focus","id":key})));
         }
-        let file = FileInfo::read(path)?;
-        let key = self.new_tab(label, Some(file));
-        Ok((
-            label.into(),
-            json!({"type":"open","id":key,"file":self.docs[&key].file}),
-        ))
+        let (source, payload) = if pdf {
+            let payload = json!({"path":path});
+            (Source::Pdf(path), payload)
+        } else {
+            let file = FileInfo::read(path)?;
+            let payload = json!(file);
+            (Source::Text(Some(file)), payload)
+        };
+        let key = self.new_tab(label, source);
+        Ok((label.into(), json!({"type":"open","id":key,"file":payload})))
     }
     pub fn watch_targets(&self) -> Vec<(String, u64, PathBuf)> {
         self.docs
             .iter()
-            .filter_map(|(id, d)| Some((d.owner.clone(), *id, d.file.as_ref()?.path.clone())))
+            .filter_map(|(id, d)| Some((d.owner.clone(), *id, d.path()?.clone())))
             .collect()
     }
     pub fn baseline(&self, label: &str, key: u64) -> Result<(Option<PathBuf>, String)> {
-        let d = self.owned(label, key)?;
+        let file = self.owned(label, key)?.text()?;
         Ok((
-            d.file.as_ref().map(|f| f.path.clone()),
-            d.file.as_ref().map(|f| f.version()).unwrap_or_default(),
+            file.map(|f| f.path.clone()),
+            file.map(|f| f.version()).unwrap_or_default(),
         ))
     }
     fn checked_version(&self, label: &str, key: u64, version: &str) -> Result<FileInfo> {
-        let path = self.path(label, key)?.ok_or("未保存文档")?;
+        let path = self.editable_path(label, key)?.ok_or("未保存文档")?;
         let file = FileInfo::read(path.clone())?;
         if file.path != path || file.version() != version {
             return Err("磁盘内容再次变化，请重新确认。".into());
@@ -104,7 +145,7 @@ impl Books {
     }
     pub fn reload(&mut self, label: &str, key: u64, version: &str) -> Result<()> {
         let file = self.checked_version(label, key, version)?;
-        self.docs.get_mut(&key).unwrap().file = Some(file);
+        self.docs.get_mut(&key).unwrap().source = Source::Text(Some(file));
         Ok(())
     }
     pub fn save(
@@ -115,7 +156,7 @@ impl Books {
         text: &str,
         overwrite: Option<&str>,
     ) -> Result<PathBuf> {
-        let base = self.owned(label, key)?.file.as_ref();
+        let base = self.owned(label, key)?.text()?;
         if self.transfers.values().any(|v| *v == key) {
             return Err("标签正在移至新窗口".into());
         }
@@ -131,11 +172,11 @@ impl Books {
         }
         let file = target.write(base, text)?;
         let path = file.path.clone();
-        self.docs.get_mut(&key).unwrap().file = Some(file);
+        self.docs.get_mut(&key).unwrap().source = Source::Text(Some(file));
         Ok(path)
     }
     pub fn rename(&mut self, label: &str, key: u64, name: &str) -> Result<(PathBuf, PathBuf)> {
-        let from = self.path(label, key)?.ok_or("请先保存文档。")?;
+        let from = self.editable_path(label, key)?.ok_or("请先保存文档。")?;
         let to = crate::operations::destination(&from, name)?;
         if self.transfers.values().any(|v| *v == key) {
             return Err("标签正在转移。".into());
@@ -146,7 +187,10 @@ impl Books {
         let file = self
             .docs
             .get_mut(&key)
-            .and_then(|doc| doc.file.as_mut())
+            .and_then(|doc| match &mut doc.source {
+                Source::Text(file) => file.as_mut(),
+                _ => None,
+            })
             .ok_or("文档已关闭。")?;
         if FileInfo::read(from.clone())?.version() != file.version() {
             return Err("原文件已在外部修改，请先处理冲突。".into());
@@ -225,6 +269,31 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&new).unwrap(), "external");
     }
     #[test]
+    fn pdf_is_owned_transferable_and_never_a_text_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let p = dir.path().join("湖边.PDF");
+        let bytes = b"%PDF-1.7\n\0test";
+        std::fs::write(&p, bytes).unwrap();
+        let mut books = Books::default();
+        let (_, msg) = books.open("a", &p).unwrap();
+        let id = msg["id"].as_u64().unwrap();
+        assert!(msg["file"].get("text").is_none());
+        assert_eq!(books.open("b", &p).unwrap().1["id"], id);
+        assert!(books.pdf_path("b", id).is_err());
+        assert!(books
+            .save("a", id, &dir.path().join("oops.md"), "bad", None)
+            .is_err());
+        assert!(books.rename("a", id, "oops.md").is_err());
+        let draft = books.draft("a");
+        assert!(books.pdf_path("a", draft).is_err());
+        assert!(books.save("a", draft, &p, "bad", None).is_err());
+        books.begin("a", id, "b").unwrap();
+        books.finish("b", true).unwrap();
+        assert!(books.pdf_path("a", id).is_err());
+        assert!(books.pdf_path("b", id).is_ok());
+        assert_eq!(std::fs::read(&p).unwrap(), bytes);
+    }
+    #[test]
     fn deduplicate_and_move() {
         let dir = tempfile::tempdir().unwrap();
         let p = dir.path().join("doc.md");
@@ -267,7 +336,7 @@ mod tests {
         std::fs::write(&p, "original").unwrap();
         let mut b = Books::default();
         b.open("a", &p).unwrap();
-        let draft = b.new_tab("b", None);
+        let draft = b.draft("b");
         assert!(b.save("b", draft, &p, "danger", None).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "original");
         assert_eq!(b.path("b", draft).unwrap(), None);

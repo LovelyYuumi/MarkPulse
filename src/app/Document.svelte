@@ -5,7 +5,7 @@
   import TextReader from "../reader/TextReader.svelte";
   import TableReader from "../reader/TableReader.svelte";
   import { headings, type compilePreview } from "../reader/render";
-  import { synchronize, jump } from "../sync/scroll";
+  import { synchronize, jump, sourceLine } from "../sync/scroll";
   import type { Tab } from "../documents/tab.svelte";
 
   let { tab, report, format }: { tab: Tab; report: (error: unknown) => void; format: () => void } =
@@ -86,6 +86,80 @@
     }
     if (view && reader && split) return synchronize(view, reader);
   });
+  let activeHeading = $state(0);
+  let outlineNode = $state<HTMLElement>();
+  $effect(() => {
+    if (!tab.outline || !toc.length) return;
+    const view = tab.view;
+    const rows = toc;
+    const reader = container.querySelector<HTMLElement>(".reader");
+    const scroll = reader ?? view?.scrollDOM;
+    if (!scroll) return;
+    let frame = 0;
+    let manual = 0;
+    let headings: HTMLElement[] = [];
+    let dirty = true;
+    function refresh() {
+      frame = 0;
+      if (!scroll?.isConnected) return;
+      let next = 0;
+      if (reader) {
+        if (dirty) {
+          headings = Array.from(
+            reader.querySelectorAll<HTMLElement>(":is(h1,h2,h3,h4,h5,h6)[data-source-line]"),
+          );
+          dirty = false;
+        }
+        const top = reader.getBoundingClientRect().top + 105;
+        let lo = 0,
+          hi = headings.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >>> 1;
+          if (headings[mid].getBoundingClientRect().top <= top) lo = mid + 1;
+          else hi = mid;
+        }
+        next = Number(headings[Math.max(0, lo - 1)]?.dataset.sourceLine);
+      } else if (view) {
+        const line = sourceLine(view);
+        for (const row of rows) {
+          if (row.line > line) break;
+          next = row.line;
+        }
+      }
+      if (
+        scroll.scrollHeight > scroll.clientHeight &&
+        scroll.scrollHeight - scroll.clientHeight - scroll.scrollTop < 2
+      )
+        next = rows[rows.length - 1].line;
+      if (!next || next === activeHeading) return;
+      activeHeading = next;
+      if (performance.now() > manual)
+        tick().then(() =>
+          outlineNode?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }),
+        );
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(refresh);
+    };
+    const pause = () => (manual = performance.now() + 2000);
+    const observer = new MutationObserver(() => {
+      dirty = true;
+      schedule();
+    });
+    if (reader) observer.observe(reader, { childList: true, subtree: true });
+    const aside = outlineNode;
+    aside?.addEventListener("wheel", pause);
+    aside?.addEventListener("pointerdown", pause);
+    scroll.addEventListener("scroll", schedule);
+    schedule();
+    return () => {
+      observer.disconnect();
+      scroll.removeEventListener("scroll", schedule);
+      aside?.removeEventListener("wheel", pause);
+      aside?.removeEventListener("pointerdown", pause);
+      cancelAnimationFrame(frame);
+    };
+  });
   function editor(node: HTMLElement) {
     let instance: ReturnType<typeof import("../editor/editor").mountEditor> | undefined;
     let destroyed = false;
@@ -97,6 +171,18 @@
       .then(({ mountEditor }) => {
         if (destroyed) return;
         instance = mountEditor(node, tab);
+        const target = tab.pendingCursor;
+        const view = tab.view;
+        if (target && view) {
+          tab.pendingCursor = undefined;
+          const line = Math.max(1, Math.min(view.state.doc.lines, Math.floor(target.line)));
+          const at =
+            target.to < 0
+              ? view.state.doc.line(line).from
+              : Math.min(view.state.doc.length, target.to);
+          view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+          if (target.to > target.from) instance.flash(target.from, at);
+        }
         return instance.setLanguage(tab.format.language);
       })
       .catch(report);
@@ -118,7 +204,7 @@
 </script>
 
 {#if tab.outline && tab.format.kind === "markdown"}
-  <aside>
+  <aside bind:this={outlineNode}>
     <div>
       文档大纲<button class="icon" aria-label="关闭大纲" onclick={() => (tab.outline = false)}
         ><X size={15} /></button
@@ -126,7 +212,8 @@
     </div>
     {#each toc as entry (entry.line)}
       <button
-        title={entry.title}
+        aria-current={entry.line === activeHeading ? "location" : undefined}
+        data-tip={entry.title}
         style:padding-left={10 + (entry.level - 1) * 11 + "px"}
         onclick={() => jump(tab.view, container.querySelector(".reader"), entry.line)}
         >{entry.title}</button
@@ -244,6 +331,12 @@
     white-space: nowrap;
     width: 100%;
     border-radius: 6px;
+  }
+  aside > button[aria-current] {
+    background: var(--tint);
+    box-shadow: inset 3px 0 var(--accent);
+    color: var(--accent);
+    font-weight: 600;
   }
   aside > button:hover {
     color: var(--accent);

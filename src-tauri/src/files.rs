@@ -10,14 +10,16 @@ use tempfile::NamedTempFile;
 pub type Result<T> = std::result::Result<T, String>;
 pub const FILTERS: &[(&str, &[&str])] = &[
     (
-        "所有支持的文本文件",
+        "所有支持的文件",
         &[
-            "md", "markdown", "mdown", "mkd", "txt", "log", "json", "jsonc", "yaml", "yml", "toml",
-            "csv", "tsv", "xml", "ini", "env", "conf", "cfg", "js", "jsx", "mjs", "cjs", "ts",
-            "tsx", "py", "rs", "go", "sh", "bash", "sql", "css", "html", "htm", "diff", "patch",
+            "md", "markdown", "mdown", "mkd", "pdf", "txt", "log", "json", "jsonc", "yaml", "yml",
+            "toml", "csv", "tsv", "xml", "ini", "env", "conf", "cfg", "js", "jsx", "mjs", "cjs",
+            "ts", "tsx", "py", "rs", "go", "sh", "bash", "sql", "css", "html", "htm", "diff",
+            "patch",
         ],
     ),
     ("Markdown", &["md", "markdown", "mdown", "mkd"]),
+    ("PDF 文档", &["pdf"]),
     ("纯文本", &["txt", "log"]),
     ("所有文件", &["*"]),
 ];

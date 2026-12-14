@@ -1,6 +1,6 @@
 {
   "name": "markpulse",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -39,6 +39,7 @@
     "markdown-it": "^14",
     "markdown-it-footnote": "^4",
     "mermaid": "^11.17.2",
+    "pdfjs-dist": "6.5.438",
     "svelte": "^5"
   },
   "devDependencies": {

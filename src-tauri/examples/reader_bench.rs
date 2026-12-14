@@ -9,6 +9,15 @@ fn preferences() -> Value {
 }
 
 #[tauri::command]
+fn recents() -> Value {
+    json!({"enabled":false,"items":[]})
+}
+#[tauri::command]
+fn documents() -> Value {
+    json!([])
+}
+
+#[tauri::command]
 fn mail() -> Value {
     let text = std::fs::read_to_string(std::env::args_os().nth(1).unwrap()).unwrap();
     json!([{"type":"open", "id":1, "file":{"path":"sample.md","text":text}}])
@@ -31,7 +40,13 @@ fn main() {
     });
     tauri::Builder::default()
         .manage(start)
-        .invoke_handler(tauri::generate_handler![mail, preferences, measured])
+        .invoke_handler(tauri::generate_handler![
+            mail,
+            preferences,
+            measured,
+            recents,
+            documents
+        ])
         .setup(|app| {
             WebviewWindowBuilder::new(app, "main-bench", tauri::WebviewUrl::default())
                 .inner_size(1050., 760.)
