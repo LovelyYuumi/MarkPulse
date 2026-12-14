@@ -313,6 +313,7 @@
                 "find",
                 "replace",
                 "outline",
+                "charts",
                 "format",
                 "style",
                 "focusMode",
@@ -325,7 +326,10 @@
   const items = $derived(
     menuIds
       .filter((id) => !menuTarget?.isPdf || !pdfBlocked.includes(id))
-      .filter((id) => !["outline", "format", "focusMode"].includes(id) || available(id, menuTarget))
+      .filter(
+        (id) =>
+          !["outline", "charts", "format", "focusMode"].includes(id) || available(id, menuTarget),
+      )
       .map((id) => entries.find((e) => e.id === id)!),
   );
   const appearance = matchMedia("(prefers-color-scheme: dark)");
@@ -377,7 +381,7 @@
     if (action === "split") return !!active?.canSplit;
     if (action === "paper")
       return target?.format.kind === "markdown" && !target.editing && !target.split;
-    if (action === "outline") return target?.format.kind === "markdown";
+    if (action === "outline" || action === "charts") return target?.format.kind === "markdown";
     if (action === "format") return target?.format.kind === "json";
     if (action.startsWith("tab-")) return !!tabs[Number(action.slice(4))];
     if (["next", "previous"].includes(action)) return tabs.length > 1;
@@ -557,7 +561,8 @@
       name: tab.name,
       text: tab.text,
       path: tab.path,
-      theme,
+      theme: paperReading ? themeById("white") : theme,
+      chartStyle: prefs.chartStyle,
       font: prefs.font,
       format,
     };
@@ -862,6 +867,12 @@
         case "paper":
           if (tab && available(action, tab)) tab.whiteSheet = !tab.whiteSheet;
           break;
+        case "charts":
+          if (tab) {
+            tab.outline = true;
+            tab.chartIndex = true;
+          }
+          break;
         case "outline":
           if (tab) tab.outline = !tab.outline;
           break;
@@ -914,6 +925,17 @@
   }
 
   async function receive(msg: Mail) {
+    const viewer = document.querySelector<HTMLDialogElement>(".media-viewer[open]");
+    if (viewer && ["find", "larger", "smaller", "reset", "close"].includes(msg.type)) {
+      const key = (
+        { find: "f", larger: "+", smaller: "-", reset: "0", close: "Escape" } as Record<
+          string,
+          string
+        >
+      )[msg.type];
+      viewer.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+      return;
+    }
     switch (msg.type) {
       case "drop": {
         const tab = active;
@@ -988,7 +1010,14 @@
     }
   }
   function keyboard(event: KeyboardEvent) {
-    if (renaming || panel || event.isComposing || event.defaultPrevented) return;
+    if (
+      renaming ||
+      panel ||
+      event.isComposing ||
+      event.defaultPrevented ||
+      document.querySelector(".media-viewer[open],.output-dialog[open]")
+    )
+      return;
     if (event.key === "Escape") {
       if (menu) {
         menu = undefined;
@@ -1051,7 +1080,7 @@
       event.altKey ||
       !active ||
       active.view?.hasFocus ||
-      (event.target as Element)?.closest("button,input,textarea,summary")
+      (event.target as Element)?.closest('button,input,textarea,summary,[role="button"]')
     )
       return;
     const reader = document.querySelector<HTMLElement>(".reader");
@@ -1385,7 +1414,12 @@
             {/if}
           {/key}
         {:else}
-          <Document tab={active} {report} format={() => run("format")} />
+          <Document
+            options={{ theme: paperReading ? themeById("white") : shown, style: prefs.chartStyle }}
+            tab={active}
+            {report}
+            format={() => run("format")}
+          />
         {/if}
       </div>
     {/key}

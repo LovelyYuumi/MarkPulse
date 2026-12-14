@@ -6,13 +6,23 @@
 
 A desktop Markdown reader and source editor for macOS and Windows. Open a file, read it, press **⌘E** or **Ctrl+E** to edit, then save it in place. Your files stay in their original folders.
 
-[**Download v0.1.3**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.3) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**Download v0.1.4**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.4) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![A bilingual note in Aurora Glass](docs/images/aurora.png)
 
 [Install](#installation) · [Shortcuts](#keyboard) · [Themes](#themes-and-windows) · [Build](#local-development)
 
-## Recent reading and updates in v0.1.3
+## Diagram reading in v0.1.4
+
+Try the [sample document](tests/fixtures/diagrams.md). Hover or focus a diagram to switch between image and source, collapse, copy, or edit at its source line. The outline includes a diagram index. Errors keep the original code visible with a location hint.
+
+- Click a chart, local image or equation to open the viewer. Drag to pan, double-click to toggle fit and original size, and zoom with pinch, Cmd/Ctrl + wheel or + / − / 0. Drag the minimap when zoomed in. Press Escape to return.
+- Hover over a flowchart node to see direct connections. Use Cmd/Ctrl+F to search recognized nodes by name or ID, then Enter or Shift+Enter to navigate. Use a separate chart snapshot window to compare edits. Snapshots remain unchanged and close with the last document window.
+- Copy a PNG or the Mermaid source depending on the active view. The output menu offers SVG code, PNG and SVG files, 1×/2×/3× PNG resolution and theme, white or transparent backgrounds. Default output is 2× with the theme background. Use SVG for images above 16 megapixels or 8,192 pixels per side.
+- Choose Soft or Technical in Settings for theme-aware rendering. Original keeps neutral Mermaid styling on a white sheet. HTML exports embed static diagrams and PDF uses a light palette.
+- Diagrams allow up to 40,000 characters and 500 edges. External resources, configuration directives and click scripts are disabled. Static SVG illustrations within the document folder are limited to 4 MiB. HTML labels, references and animated content may be simplified during sanitization.
+
+## Recent reading and updates
 
 - Press **Cmd+Shift+H / Ctrl+Shift+H** to search by name, path or type. Use the arrow keys and Enter to resume. Home shows up to six files with pins first, progress for long documents and page counts for PDFs.
 - The list groups files by local date. Relocate missing files using the file picker. File pins are independent of tab pins.
@@ -55,13 +65,13 @@ Requires macOS 13 or later on Apple Silicon or Intel, or Windows x64 with WebVie
 
 ### Option 1 · One command (recommended)
 
-**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.3 bash`.
+**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.4 bash`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | bash
 ```
 
-**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.3'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
+**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.4'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
 
 ```powershell
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
@@ -71,8 +81,8 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 
 Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Assets** and download the installer and SHA256SUMS.
 
-- **Mac** · Choose `MarkPulse-v0.1.3-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.3-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
-- **Windows** · Choose `MarkPulse-v0.1.3-windows-x64-setup.exe` or `MarkPulse-v0.1.3-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
+- **Mac** · Choose `MarkPulse-v0.1.4-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.4-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
+- **Windows** · Choose `MarkPulse-v0.1.4-windows-x64-setup.exe` or `MarkPulse-v0.1.4-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
 
 ### Uninstall and data
 

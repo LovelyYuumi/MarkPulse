@@ -226,6 +226,7 @@ pub fn update_preferences(app: AppHandle, state: State<Desktop>, patch: Value) -
                 | "width"
                 | "leading"
                 | "paragraph"
+                | "chartStyle"
                 | "jk"
                 | "tray"
                 | "shortcut"

@@ -63,10 +63,34 @@ pub async fn export_document(
         _ => return Err("不支持的导出格式".into()),
     };
     let original = lock(&state.books).editable_path(window.label(), key)?;
+    let Some(dest) = destination(&window, &state, original, ext)? else {
+        return Ok(None);
+    };
+    let before = fingerprint(&dest)?;
+    let bytes = if ext == "pdf" {
+        let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
+        let path = tmp.path().join("document.pdf");
+        pdf::print(window.app_handle(), html, &path)?;
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
+        if !bytes.starts_with(b"%PDF-") {
+            return Err("打印引擎没有生成有效 PDF。".into());
+        }
+        bytes
+    } else {
+        html.into_bytes()
+    };
+    write_export(&state, dest, before, bytes)
+}
+fn destination(
+    window: &WebviewWindow,
+    state: &Workspace,
+    original: Option<PathBuf>,
+    ext: &str,
+) -> Result<Option<PathBuf>> {
     let mut picker = window
         .dialog()
         .file()
-        .set_parent(&window)
+        .set_parent(window)
         .add_filter(ext.to_ascii_uppercase(), &[ext]);
     if let Some(dir) = original.as_ref().and_then(|p| p.parent()) {
         picker = picker.set_directory(dir)
@@ -76,7 +100,9 @@ pub async fn export_document(
         .and_then(|p| p.file_stem())
         .and_then(|s| s.to_str())
         .unwrap_or("Untitled");
-    let suggested = if original
+    let suggested = if matches!(ext, "png" | "svg") {
+        format!("{stem}-diagram.{ext}")
+    } else if original
         .as_ref()
         .is_some_and(|p| p.extension().is_some_and(|s| s.eq_ignore_ascii_case(ext)))
     {
@@ -91,19 +117,14 @@ pub async fn export_document(
     if lock(&state.books).find(&dest).is_some() {
         return Err("不能覆盖已打开的文档，请换一个文件名。".into());
     }
-    let before = fingerprint(&dest)?;
-    let bytes = if ext == "pdf" {
-        let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
-        let path = tmp.path().join("document.pdf");
-        pdf::print(window.app_handle(), html, &path)?;
-        let bytes = fs::read(path).map_err(|e| e.to_string())?;
-        if !bytes.starts_with(b"%PDF-") {
-            return Err("打印引擎没有生成有效 PDF。".into());
-        }
-        bytes
-    } else {
-        html.into_bytes()
-    };
+    Ok(Some(dest))
+}
+fn write_export(
+    state: &Workspace,
+    dest: PathBuf,
+    before: Option<[u8; 32]>,
+    bytes: Vec<u8>,
+) -> Result<Option<PathBuf>> {
     let mut output =
         tempfile::NamedTempFile::new_in(dest.parent().unwrap()).map_err(|e| e.to_string())?;
     output
@@ -123,9 +144,59 @@ pub async fn export_document(
     Ok(Some(dest))
 }
 
+fn image_data(format: &str, data: String) -> Result<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if data.len() > 48 * 1024 * 1024 {
+        return Err("图片过大，请降低导出倍率。".into());
+    }
+    match format {
+        "png" => {
+            let bytes = STANDARD.decode(data).map_err(|_| "PNG 数据无效")?;
+            if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") || bytes.len() < 33 {
+                return Err("PNG 格式错误".into());
+            }
+            Ok(bytes)
+        }
+        "svg" if data.starts_with("<svg") && data.ends_with("</svg>") => Ok(data.into_bytes()),
+        _ => Err("仅支持 PNG 或 SVG".into()),
+    }
+}
+#[tauri::command]
+pub async fn export_diagram(
+    window: WebviewWindow,
+    state: State<'_, Workspace>,
+    key: u64,
+    format: String,
+    data: String,
+) -> Result<Option<PathBuf>> {
+    let original = if window.label().starts_with("diagram-") {
+        None
+    } else {
+        lock(&state.books).editable_path(window.label(), key)?
+    };
+    let bytes = image_data(&format, data)?;
+    let Some(dest) = destination(&window, &state, original, &format)? else {
+        return Ok(None);
+    };
+    let before = fingerprint(&dest)?;
+    write_export(&state, dest, before, bytes)
+}
+#[cfg(target_os = "macos")]
+#[tauri::command]
+pub fn copy_diagram(data: String) -> Result<()> {
+    let bytes = image_data("png", data)?;
+    crate::diagram_copy::write(&objc2_app_kit::NSPasteboard::generalPasteboard(), &bytes)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bounded_diagram_formats() {
+        assert!(image_data("html", "<html/>".into()).is_err());
+        assert!(image_data("png", "bad".into()).is_err());
+        assert!(image_data("svg", "<svg></svg>".into()).is_ok());
+    }
     #[test]
     fn output_keeps_extension_and_existing_files() {
         let tmp = tempfile::tempdir().unwrap();

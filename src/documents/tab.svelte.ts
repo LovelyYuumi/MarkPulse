@@ -1,3 +1,4 @@
+import { SvelteMap } from "svelte/reactivity";
 import type { EditorView } from "@codemirror/view";
 import type { EditorState } from "@codemirror/state";
 
@@ -40,6 +41,8 @@ export class Tab {
   checking = 0;
   conflict = $state.raw<{ version?: string; text?: string; missing?: boolean; quiet?: boolean }>();
   outline = $state(false);
+  chartIndex = $state(false);
+  chartStates = new SvelteMap<number, "folded" | "code">();
   pendingLine?: number;
   pendingCursor?: Anchor;
   seek?: Anchor;

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.4 · 2026-12-14
+
+- Added theme-aware Mermaid styling, per-chart source and collapse controls, diagram navigation and line-aware error recovery.
+- Added pan, zoom, minimap, node search, direct flowchart relations and independent snapshot windows. The viewer also handles local images and formulas.
+- Added PNG clipboard output, SVG copying, image export and static diagram rendering for HTML/PDF.
+- Added a bundled WebView diagram check for macOS and Windows.
+
 ## 0.1.3 · 2026-12-14
 
 - Added searchable, date-grouped history with file pins, progress, PDF page counts and relocation. Open it with Cmd/Ctrl+Shift+H.

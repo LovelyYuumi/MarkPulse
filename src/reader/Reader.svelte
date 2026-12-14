@@ -1,18 +1,70 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, mount, unmount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { openUrl } from "@tauri-apps/plugin-opener";
   import type { Tab } from "../documents/tab.svelte";
   import { anchorForHash } from "../documents/navigation";
+  import type { Media, Drawing, Options } from "./diagrams/drawing";
   import { render } from "./render";
   let {
     tab,
     report,
     text,
     prepared,
-  }: { prepared?: string; tab: Tab; report: (e: unknown) => void; text: string } = $props();
+    options,
+    edit,
+  }: {
+    options: Options;
+    edit: (line: number) => void;
+    prepared?: string;
+    tab: Tab;
+    report: (e: unknown) => void;
+    text: string;
+  } = $props();
   const html = $derived(prepared ?? render(text));
   let article: HTMLElement;
+  let media = $state.raw<Media>();
+  const cache = new Map<string, Drawing>();
+  function magnify(target: Element) {
+    if (target.closest("a,button,dialog")) return;
+    const img = target.closest<HTMLImageElement>("img[data-path]");
+    if (img && img.naturalWidth)
+      media = {
+        title: img.alt || "图片",
+        url: img.src,
+        width: img.naturalWidth,
+        height: img.naturalHeight,
+      };
+    const formula = target.closest<HTMLElement>(".formula")?.querySelector<HTMLElement>(".katex");
+    if (formula) {
+      const rect = formula.getBoundingClientRect();
+      media = {
+        title: "数学公式",
+        width: Math.max(rect.width, formula.scrollWidth) + 4,
+        height: rect.height + 4,
+        formula,
+      };
+    }
+  }
+  function interactive(node: HTMLElement) {
+    if (node.closest("a")) return;
+    node.tabIndex = 0;
+    node.setAttribute("role", "button");
+    node.setAttribute(
+      "aria-label",
+      node instanceof HTMLImageElement ? "放大图片 · " + node.alt : "放大数学公式",
+    );
+  }
+  function key(e: KeyboardEvent) {
+    if (
+      (e.key === " " || e.key === "Enter") &&
+      e.target instanceof HTMLElement &&
+      e.target.matches("img[data-path],.formula")
+    ) {
+      e.preventDefault();
+      magnify(e.target);
+    }
+  }
 
   function activate(event: MouseEvent) {
     const target = event.target as Element;
@@ -29,7 +81,10 @@
       return;
     }
     const link = target.closest("a");
-    if (!link) return;
+    if (!link) {
+      magnify(target);
+      return;
+    }
     event.preventDefault();
     const href = link.getAttribute("href") ?? "";
     if (/^https?:\/\/|^mailto:/i.test(href)) {
@@ -61,13 +116,33 @@
 
   onMount(() => {
     article.addEventListener("click", activate);
+    article.addEventListener("keydown", key);
     if (!tab.split) article.focus({ preventScroll: true });
     article.scrollTop = tab.readTop;
-    return () => article.removeEventListener("click", activate);
+    return () => {
+      article.removeEventListener("click", activate);
+      article.removeEventListener("keydown", key);
+    };
   });
   $effect(() => {
     if (!html) return;
     const urls: string[] = [];
+    const mounted: ReturnType<typeof mount>[] = [];
+    let title = "",
+      index = 0;
+    for (const el of article.querySelectorAll<HTMLElement>(
+      "h1,h2,h3,h4,h5,h6,code[data-language]",
+    )) {
+      if (el.tagName !== "CODE") {
+        title = el.textContent ?? "";
+        continue;
+      }
+      if (el.dataset.language?.toLowerCase() !== "mermaid") continue;
+      const fence = el.closest<HTMLElement>(".fence")!;
+      fence.dataset.chartLine = fence.dataset.sourceLine;
+      fence.dataset.chartTitle =
+        ++index + " · " + (el.textContent?.match(/^\s*title\s+(.+)$/im)?.[1] || title || "Mermaid");
+    }
     let active = true;
 
     const observer = new IntersectionObserver(
@@ -75,18 +150,47 @@
         for (const { target, isIntersecting } of entries) {
           if (!isIntersecting) continue;
           observer.unobserve(target);
+          if (!active || !target.isConnected) continue;
           if (
             target instanceof HTMLElement &&
-            (target.classList.contains("formula") ||
-              target.dataset.language?.toLowerCase() === "mermaid")
+            target.dataset.language?.toLowerCase() === "mermaid"
           ) {
+            const fence = target.closest<HTMLElement>(".fence")!;
+            const source = target.textContent ?? "";
+            import("./diagrams/Diagram.svelte")
+              .then(({ default: Diagram }) => {
+                if (!active || !fence.isConnected) return;
+                fence.className = "diagram-host";
+                fence.replaceChildren();
+                mounted.push(
+                  mount(Diagram, {
+                    target: fence,
+                    props: {
+                      source,
+                      tab,
+                      line: Number(fence.dataset.sourceLine),
+                      title: fence.dataset.chartTitle!,
+                      get options() {
+                        return options;
+                      },
+                      edit: (line: number) => {
+                        if (text === tab.text) edit(line);
+                        else report("预览正在更新，请稍后再试。");
+                      },
+                      cache,
+                    },
+                  }),
+                );
+              })
+              .catch(report);
+          } else if (target instanceof HTMLElement && target.classList.contains("formula")) {
             import("./enrich")
-              .then(({ typeset, diagram }) => {
-                if (active)
-                  return target.classList.contains("formula") ? typeset(target) : diagram(target);
+              .then(({ typeset }) => (active ? typeset(target) : undefined))
+              .then(() => {
+                if (active) interactive(target);
               })
               .catch(() => {
-                if (active) target.title = "无法渲染，已保留源码";
+                if (active) target.dataset.tip = "无法渲染，已保留源码";
               });
           } else if (target instanceof HTMLImageElement) {
             Promise.resolve()
@@ -96,11 +200,16 @@
                   relative: decodeURIComponent(target.dataset.path!),
                 }),
               )
-              .then((data) => {
+              .then(async (data) => {
                 if (!active) return;
-                const url = URL.createObjectURL(new Blob([data]));
+                const blob = /\.svg$/i.test(decodeURIComponent(target.dataset.path!))
+                  ? await (await import("./diagrams/vector")).localSvg(data)
+                  : new Blob([data]);
+                if (!active) return;
+                const url = URL.createObjectURL(blob);
                 urls.push(url);
                 target.src = url;
+                interactive(target);
               })
               .catch(() => (target.alt += "（无法加载）"));
           } else if (target instanceof HTMLElement && target.dataset.language !== "text") {
@@ -121,6 +230,7 @@
       active = false;
 
       observer.disconnect();
+      for (const app of mounted) void unmount(app);
       urls.forEach((url) => URL.revokeObjectURL(url));
     };
   });
@@ -141,3 +251,18 @@
     {/if}
   </div>
 </article>
+
+{#if media}
+  {#await import("./diagrams/Viewer.svelte") then module}
+    <module.default {media} close={() => (media = undefined)} />
+  {/await}
+{/if}
+
+<style>
+  article :global(:is(img[data-path], .formula)[role="button"]) {
+    cursor: zoom-in;
+  }
+  article :global(:is(img[data-path], .formula)[role="button"]:focus-visible) {
+    outline: 2px solid var(--accent);
+  }
+</style>

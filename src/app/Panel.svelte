@@ -403,6 +403,19 @@
           </div>
         </div>
         <div class="line">
+          图表风格
+          <div class="options">
+            {#each ["soft", "technical", "original"] as style, i (style)}
+              <button
+                aria-pressed={prefs.chartStyle === style}
+                class:on={prefs.chartStyle === style}
+                onclick={() => patch({ chartStyle: style as Preferences["chartStyle"] })}
+                >{["柔和现代", "专业工程", "原始样式"][i]}</button
+              >
+            {/each}
+          </div>
+        </div>
+        <div class="line">
           外观
           <div class="options">
             {#each modes as m (m.id)}<button

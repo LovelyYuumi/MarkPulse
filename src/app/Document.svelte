@@ -4,11 +4,17 @@
   import Reader from "../reader/Reader.svelte";
   import TextReader from "../reader/TextReader.svelte";
   import TableReader from "../reader/TableReader.svelte";
-  import { headings, type compilePreview } from "../reader/render";
+  import type { Options } from "../reader/diagrams/drawing";
+  import { charts, headings, type compilePreview } from "../reader/render";
   import { synchronize, jump, sourceLine } from "../sync/scroll";
   import type { Tab } from "../documents/tab.svelte";
 
-  let { tab, report, format }: { tab: Tab; report: (error: unknown) => void; format: () => void } =
+  let {
+    tab,
+    report,
+    format,
+    options,
+  }: { options: Options; tab: Tab; report: (error: unknown) => void; format: () => void } =
     $props();
   let container: HTMLElement;
   let content = $state("");
@@ -17,7 +23,26 @@
   const preview = $derived(tab.split ? content : tab.text);
   type Preview = ReturnType<typeof compilePreview>;
   let prepared = $state.raw<Preview>();
-  const toc = $derived(tab.outline ? (prepared?.toc ?? headings(content)) : []);
+  const toc = $derived(
+    !tab.outline
+      ? []
+      : tab.chartIndex
+        ? (prepared?.charts ?? charts(content))
+        : (prepared?.toc ?? headings(content)),
+  );
+  function editChart(line: number) {
+    if (tab.view) {
+      const doc = tab.view.state.doc;
+      const anchor = doc.line(Math.min(line, doc.lines)).from;
+      tab.view.dispatch({ selection: { anchor }, scrollIntoView: true });
+      tab.view.focus();
+    } else {
+      tab.seek = undefined;
+      tab.pendingCursor = { from: -1, to: -1, line };
+      tab.pendingLine = line;
+      tab.editing = true;
+    }
+  }
   let latest = 0;
   let worker: Worker | undefined;
   function stopWorker() {
@@ -92,6 +117,7 @@
     if (!tab.outline || !toc.length) return;
     const view = tab.view;
     const rows = toc;
+    const chartIndex = tab.chartIndex;
     const reader = container.querySelector<HTMLElement>(".reader");
     const scroll = reader ?? view?.scrollDOM;
     if (!scroll) return;
@@ -106,7 +132,9 @@
       if (reader) {
         if (dirty) {
           headings = Array.from(
-            reader.querySelectorAll<HTMLElement>(":is(h1,h2,h3,h4,h5,h6)[data-source-line]"),
+            reader.querySelectorAll<HTMLElement>(
+              chartIndex ? "[data-chart-line]" : ":is(h1,h2,h3,h4,h5,h6)[data-source-line]",
+            ),
           );
           dirty = false;
         }
@@ -206,7 +234,15 @@
 {#if tab.outline && tab.format.kind === "markdown"}
   <aside bind:this={outlineNode}>
     <div>
-      文档大纲<button class="icon" aria-label="关闭大纲" onclick={() => (tab.outline = false)}
+      <button
+        class="section"
+        aria-pressed={!tab.chartIndex}
+        onclick={() => (tab.chartIndex = false)}>大纲</button
+      >
+      <button class="section" aria-pressed={tab.chartIndex} onclick={() => (tab.chartIndex = true)}
+        >图表</button
+      >
+      <button class="icon" aria-label="关闭大纲" onclick={() => (tab.outline = false)}
         ><X size={15} /></button
       >
     </div>
@@ -218,7 +254,7 @@
         onclick={() => jump(tab.view, container.querySelector(".reader"), entry.line)}
         >{entry.title}</button
       >
-    {:else}<p>文档还没有标题</p>{/each}
+    {:else}<p>{tab.chartIndex ? "文档没有 Mermaid 图表" : "文档还没有标题"}</p>{/each}
   </aside>
 {/if}
 <div class="document" class:split={tab.split} bind:this={container} style:--ratio={ratio + "%"}>
@@ -247,7 +283,14 @@
     {/if}
     {#if !tab.editing || tab.split}
       {#if tab.format.kind === "markdown"}
-        <Reader {tab} text={preview} prepared={tab.split ? prepared?.html : undefined} {report} />
+        <Reader
+          {tab}
+          {options}
+          edit={editChart}
+          text={preview}
+          prepared={tab.split ? prepared?.html : undefined}
+          {report}
+        />
       {:else if tab.format.kind === "csv"}
         <TableReader {tab} text={preview} />
       {:else if tab.format.kind === "json"}
@@ -321,6 +364,16 @@
     font-weight: 560;
     color: var(--ink);
     padding: 0 6px 9px 10px;
+  }
+  .section {
+    font-size: 13px;
+    color: var(--muted);
+    padding: 4px 6px;
+    border-radius: 6px;
+  }
+  .section[aria-pressed="true"] {
+    color: var(--accent);
+    background: var(--tint);
   }
   aside > button {
     display: block;

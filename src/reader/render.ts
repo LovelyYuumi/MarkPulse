@@ -169,6 +169,20 @@ function collectHeadings(tokens: ReturnType<typeof md.parse>) {
   );
 }
 
+function collectCharts(tokens: ReturnType<typeof md.parse>) {
+  let heading = "";
+  const charts: { line: number; level: number; title: string }[] = [];
+  for (const [i, t] of tokens.entries()) {
+    if (t.type === "heading_open") heading = tokens[i + 1]?.content ?? "";
+    if (t.type !== "fence" || !t.map || !/^mermaid(?:\s|$)/i.test(t.info.trim())) continue;
+    const title = t.content.match(/^\s*title\s+(.+)$/im)?.[1] || heading || "Mermaid";
+    charts.push({ line: t.map[0] + 1, level: 1, title: charts.length + 1 + " · " + title });
+  }
+  return charts;
+}
+export function charts(text: string) {
+  return collectCharts(md.parse(text, {}));
+}
 export function render(text: string) {
   return md.render(text);
 }
@@ -183,5 +197,6 @@ export function compilePreview(text: string, outline: boolean, split: boolean) {
   return {
     html: split ? md.renderer.render(tokens, md.options, env) : undefined,
     toc: outline ? collectHeadings(tokens) : undefined,
+    charts: outline ? collectCharts(tokens) : undefined,
   };
 }

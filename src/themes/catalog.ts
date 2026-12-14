@@ -1,3 +1,4 @@
+export type ChartStyle = "soft" | "technical" | "original";
 export interface Theme {
   id: string;
   name: string;
@@ -108,6 +109,7 @@ export const themes: Theme[] = [
 export const themeById = (id: string) => themes.find((t) => t.id === id) ?? themes[0];
 export type Intensity = "full" | "light" | "off";
 export interface Preferences {
+  chartStyle: ChartStyle;
   theme: string;
   mode: "manual" | "system" | "light" | "dark";
   light: string;
@@ -127,6 +129,7 @@ export interface Preferences {
   trayAvailable: boolean;
 }
 export const defaults: Preferences = {
+  chartStyle: "soft",
   theme: "white",
   mode: "manual",
   light: "white",

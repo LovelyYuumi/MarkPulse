@@ -178,13 +178,8 @@ div.formula {
   text-align: center;
 }
 .paper .diagram {
-  padding: 14px;
-  background: white;
-  max-width: 96%;
-  margin: 10px auto 18px;
-}
-.fence:has(.diagram) {
-  padding-bottom: 1px;
+  max-width: 100%;
+  margin: 1.4em auto;
 }
 .paper :is(th, td) {
   font-variant-numeric: tabular-nums;

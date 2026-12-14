@@ -44,6 +44,7 @@ export function commandList(mac: boolean) {
     ["style", "阅读排版", "", "typography 行高 段间距 宽度"],
     ["split", "切换双栏分屏", "Mod+Backslash", "split"],
     ["paper", "切换白纸阅读", "", "white paper preview"],
+    ["charts", "图表目录", "", "mermaid diagrams 图表导航"],
     ["outline", "切换文档大纲", "Mod+Shift+O", "outline toc"],
     ["gallery", "主题画廊", "Mod+Shift+L", "theme gallery"],
     ["effects", "开启或关闭特效", "Mod+Alt+L", "effects"],

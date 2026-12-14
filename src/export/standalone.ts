@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { documentFormat } from "../documents/format";
 import { render } from "../reader/render";
 import { rows } from "../reader/csv";
-import type { Theme } from "../themes/catalog";
+import { themeById, type ChartStyle, type Theme } from "../themes/catalog";
 import typography from "../themes/typography.css?inline";
 import print from "./print.css?inline";
 
@@ -12,6 +12,7 @@ interface Snapshot {
   text: string;
   name: string;
   theme: Theme;
+  chartStyle?: ChartStyle;
   font: number;
   format?: "html" | "pdf";
 }
@@ -51,11 +52,14 @@ async function embed(img: HTMLImageElement, key: number) {
             : "avif";
   img.removeAttribute("data-path");
   img.removeAttribute("decoding");
+  const blob = /\.svg$/i.test(relative)
+    ? await (await import("../reader/diagrams/vector")).localSvg(data)
+    : new Blob([data], { type: "image/" + mime });
   img.src = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(new Blob([data], { type: "image/" + mime }));
+    reader.readAsDataURL(blob);
   });
   await img.decode();
 }
@@ -129,9 +133,18 @@ export async function standalone(snapshot: Snapshot) {
       const lang = code.dataset.language!.toLowerCase();
       if (lang === "mermaid") {
         try {
-          const { diagram } = await import("../reader/enrich");
-          await diagram(code);
-          if (!code.closest("pre")?.hidden) warn(code, "Mermaid 图表");
+          const { draw } = await import("../reader/diagrams/drawing");
+          const drawing = await draw(code.textContent ?? "", {
+            theme: snapshot.format === "pdf" ? themeById("white") : snapshot.theme,
+            style: snapshot.chartStyle ?? "soft",
+          });
+          const img = new Image();
+          img.src = drawing.url;
+          img.alt = "Mermaid 图表";
+          img.className = "diagram";
+          img.style.background = drawing.paper;
+          await img.decode();
+          code.closest(".fence")!.replaceWith(img);
         } catch {
           warn(code, "Mermaid 图表");
         }

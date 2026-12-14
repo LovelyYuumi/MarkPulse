@@ -2,6 +2,9 @@
 
 mod assets;
 mod desktop;
+#[cfg(target_os = "macos")]
+mod diagram_copy;
+mod diagram_window;
 mod export;
 mod files;
 mod library;
@@ -317,6 +320,13 @@ async fn finish_window(window: WebviewWindow, quit: bool) -> Result<()> {
         .keys()
         .find(|k| k.starts_with("main-") && *k != window.label())
         .cloned();
+    if other.is_none() {
+        for (label, win) in app.webview_windows() {
+            if label.starts_with("diagram-") {
+                let _ = win.destroy();
+            }
+        }
+    }
     window.destroy().map_err(|e| e.to_string())?;
     if let Some(name) = other.filter(|_| quit) {
         focus(&app, &name);
@@ -355,14 +365,27 @@ async fn image_bytes(
         || !path.is_file()
         || !matches!(
             ext.as_str(),
-            "jpg" | "jpeg" | "png" | "webp" | "gif" | "avif"
+            "jpg" | "jpeg" | "png" | "webp" | "gif" | "avif" | "svg"
         )
         || path.metadata().map_err(|e| e.to_string())?.len() > 32 * 1024 * 1024
     {
         return Err("不支持的图片或图片过大".into());
     }
     let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-    assets::format(&bytes)?;
+    if ext == "svg" {
+        let text = std::str::from_utf8(&bytes).map_err(|_| "SVG 编码无效")?;
+        if !rel
+            .extension()
+            .is_some_and(|v| v.eq_ignore_ascii_case("svg"))
+            || bytes.len() > 4 * 1024 * 1024
+            || !text.contains("<svg")
+            || text.contains("<!DOCTYPE")
+        {
+            return Err("不支持该 SVG 文件".into());
+        }
+    } else {
+        assets::format(&bytes)?;
+    }
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -454,6 +477,25 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
             if event.id().as_ref().starts_with("mp-") || desktop::is_recording(app, &name) {
                 return;
             }
+            if let Some(chart) = app
+                .webview_windows()
+                .values()
+                .find(|w| w.label().starts_with("diagram-") && w.is_focused().unwrap_or(false))
+            {
+                match event.id().as_ref() {
+                    "close" => {
+                        let _ = chart.close();
+                        return;
+                    }
+                    "larger" | "smaller" | "reset" | "find" => {
+                        let _ = chart.emit("diagram-key", event.id().as_ref());
+                        return;
+                    }
+                    "save" | "saveAs" | "edit" | "read" | "rename" | "replace" | "split"
+                    | "html" | "pdf" => return,
+                    _ => {}
+                }
+            }
             if event.id().as_ref() == "quit" {
                 focus(app, &name);
             }
@@ -471,6 +513,7 @@ fn main() {
             route(app, None, arguments(args.into_iter(), Path::new(&cwd)));
         }))
         .manage(Workspace::default())
+        .manage(diagram_window::Pending::default())
         .manage(desktop::Desktop::default())
         .manage(monitor::Monitor::default())
         .plugin(
@@ -495,6 +538,11 @@ fn main() {
             library::open_link,
             pdf_input::pdf_bytes,
             export::export_document,
+            export::export_diagram,
+            #[cfg(target_os = "macos")]
+            export::copy_diagram,
+            diagram_window::open_diagram,
+            diagram_window::take_diagram,
             operations::reveal_file,
             operations::rename_file,
             open_files,
@@ -537,6 +585,9 @@ fn main() {
         .on_window_event(|win, event| {
             let app = win.app_handle();
             let name = win.label();
+            if name.starts_with("diagram-") && matches!(event, WindowEvent::Destroyed) {
+                lock(&app.state::<diagram_window::Pending>()).remove(name);
+            }
             if !name.starts_with("main-") {
                 return;
             }

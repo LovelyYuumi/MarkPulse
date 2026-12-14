@@ -1,0 +1,5 @@
+{
+  "identifier": "diagram",
+  "windows": ["diagram-*"],
+  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten", "core:window:allow-close","core:window:allow-set-title"]
+}
