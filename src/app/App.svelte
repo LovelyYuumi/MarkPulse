@@ -261,14 +261,26 @@
     const cm = tab.view?.state;
     const picked =
       selected?.toString() ?? (cm ? cm.sliceDoc(cm.selection.main.from, cm.selection.main.to) : "");
+    let seed: Range | number | undefined;
     if (!find && picked.trim() && picked.length <= 160 && !picked.includes("\n")) {
       tab.query = picked;
       tab.matchIndex = 0;
-      if (selected) tab.seek = sourceAnchor(tab.text, selected);
+      seed = selected?.cloneRange() ?? cm?.selection.main.from;
+      if (selected) {
+        const anchor = sourceAnchor(tab.text, selected);
+        if (cm) seed = anchor?.from;
+        else tab.seek = anchor;
+        window.getSelection()?.removeAllRanges();
+      }
     }
-    if (replace && !tab.view) setMode(tab, "edit");
+    if (replace && !tab.view) {
+      const seek = tab.seek;
+      setMode(tab, "edit");
+      tab.seek = seek;
+      seed = undefined;
+    }
     find = replace ? "replace" : "find";
-    tick().then(() => bar?.focus());
+    tick().then(() => bar?.focus(seed));
   }
   let renaming = $state<Tab>();
   let exporting = $state<Tab>();

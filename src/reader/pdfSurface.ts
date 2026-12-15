@@ -143,27 +143,42 @@ export function observePages() {
   };
 }
 
-export function highlightHit(sheet: HTMLElement, hit: Match) {
+export function highlightPage(
+  sheet: HTMLElement,
+  hits: Match[],
+  current: Match | undefined,
+  scroll: boolean,
+) {
+  sheet.querySelectorAll(".pdf-hit").forEach((el) => el.remove());
   const layer = sheet.querySelector(".pdf-text");
-  if (!layer) return;
+  if (!layer || !hits.length) return;
+  const origin = sheet.getBoundingClientRect();
   const walker = document.createTreeWalker(layer, NodeFilter.SHOW_TEXT);
+  const marks = document.createDocumentFragment();
+  // PDF.js splits a single word across spans. Walk the sorted offsets once.
   const range = document.createRange();
-  let offset = 0;
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+  let offset = 0,
+    i = 0;
+  for (let node = walker.nextNode(); node && i < hits.length; node = walker.nextNode()) {
     const end = offset + (node.textContent?.length ?? 0);
-    if (offset <= hit.from && hit.from < end) range.setStart(node, hit.from - offset);
-    if (offset < hit.to && hit.to <= end) {
+    while (i < hits.length && hits[i].from < end) {
+      const hit = hits[i];
+      if (hit.from >= offset) range.setStart(node, hit.from - offset);
+      if (hit.to > end) break;
       range.setEnd(node, hit.to - offset);
-      const origin = sheet.getBoundingClientRect();
       for (const rect of range.getClientRects()) {
         const marker = document.createElement("div");
-        marker.className = "pdf-hit";
+        marker.className = hit === current ? "pdf-hit find-current" : "pdf-hit";
         marker.style.cssText = `left:${rect.left - origin.left}px;top:${rect.top - origin.top}px;width:${rect.width}px;height:${rect.height}px`;
-        sheet.append(marker);
+        marks.append(marker);
       }
-      sheet.querySelector(".pdf-hit")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-      return;
+      i++;
     }
     offset = end;
   }
+  sheet.append(marks);
+  if (scroll)
+    sheet
+      .querySelector(".pdf-hit.find-current")
+      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
 }

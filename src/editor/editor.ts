@@ -14,6 +14,7 @@ import {
   defaultKeymap,
   indentWithTab,
 } from "@codemirror/commands";
+import { findPlugin, markMatches } from "./find";
 import { loadLanguage } from "./languages";
 import type { Language } from "../documents/format";
 
@@ -37,6 +38,7 @@ const colors = HighlightStyle.define([
 ]);
 const extensions = [
   lineNumbers(),
+  findPlugin,
   history(),
   drawSelection(),
   highlightActiveLine(),
@@ -99,6 +101,7 @@ export function replaceDocument(tab: Tab, text: string) {
 export function mountEditor(parent: HTMLElement, tab: Tab) {
   const state = editorState(tab);
   const view = new EditorView({ parent, state });
+  tab.markMatches = (hits, current, move) => markMatches(view, hits, current, move);
   tab.view = view;
   view.scrollDOM.scrollTop = tab.sourceTop;
   if (!document.querySelector(".findbar,dialog[open]")) view.focus();
@@ -134,7 +137,10 @@ export function mountEditor(parent: HTMLElement, tab: Tab) {
       generation++;
       tab.sourceTop = view.scrollDOM.scrollTop;
       if (tab.text === view.state.doc.toString()) tab.editor = view.state;
-      if (tab.view === view) tab.view = undefined;
+      if (tab.view === view) {
+        tab.view = undefined;
+        tab.markMatches = undefined;
+      }
       view.destroy();
     },
   };

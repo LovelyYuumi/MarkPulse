@@ -6,13 +6,24 @@
 
 为 macOS 与 Windows 设计的 Markdown 阅读与源码编辑器。双击文件先读正文，按 **⌘E** 或 **Ctrl+E** 进入源码。文档留在原来的目录中，无需建库或导入。
 
-[**v0.1.5 下载**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.5) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**v0.1.6 下载**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.6) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![MarkPulse 极光流体主题中的中英文笔记](docs/images/aurora.png)
 
 [安装](#安装) · [快捷键](#快捷键) · [主题](#主题与窗口) · [本地运行](#本地运行)
 
-## 图表阅读（v0.1.4）
+## 文档查找与替换
+
+按 **⌘F / Ctrl+F** 输入关键词，也可以先选中一段文字再按快捷键。当前结果用橙色突出，其他匹配项用黄色标记。在查找框里按 **Enter** 前往下一处，按 **Shift+Enter** 返回上一处。关闭查找栏即可清除标记。
+
+![分屏查找示例，源码和预览都突出显示第 2 处关键词](docs/images/find-split.png)
+
+- **阅读**按显示的文字查找，可以跨越加粗等行内样式。每个标签保留自己的查询。输入搜索词后，如果还没确认跳转，按 Esc 可以回到原来的位置。
+- **源码和分屏**按原文计数。链接地址也可能匹配，所以右侧预览的标记可能更少。能确定对应位置时，两侧同步突出当前项。
+- **替换**用 ⌥⌘F / Ctrl+H 打开，始终修改源码。比如阅读里的“关键词”在原文中写成 `关**键词**`，它就不是连续的源码。若无法准确定位，请用上下箭头按钮选择要替换的源码匹配项。全部替换可以一次撤销。
+- **PDF** 支持查找可提取的文字，只读预览中不能替换。纯图片扫描件需要先做文字识别。
+
+## 图表阅读
 
 ![MarkPulse 导出的路线流程图](docs/images/flowchart.png)
 
@@ -31,6 +42,7 @@
 - 历史按本地日期分组。文件失效后可点「重新定位」，选择移动后的文件。固定阅读记录和固定窗口标签相互独立。
 - 默认保留最近 100 份未固定文件，固定项不占名额。在历史面板右上角设置 7、30 或 90 天的清理期限。更改立即生效。暂停时保留旧列表并停止更新进度。清空默认保留固定项，可勾选一起清除。移除记录不会删除实际文件。
 - 系统入口默认关闭。在历史设置里开启后，最多 6 个路径交给 macOS Dock 或 Windows 任务栏跳转列表，显示受系统策略控制。暂停或关闭后撤回 MarkPulse 提供的列表。操作系统自身的文件访问记录由系统管理。
+
 ### 应用内更新（v0.1.5 起）
 
 使用 v0.1.4 或更早版本时，请先按下方说明手动升级一次。此后可在「设置 → 版本更新」分别控制每天检查和后台下载，默认均开启。检查与下载只访问官方发布资源，不上传文档路径和内容。
@@ -45,7 +57,7 @@
 
 ## 阅读与编辑
 
-- 在阅读中选词或查找，切到编辑后光标落在可准确定位的文字末尾。每个标签独立查找。按 Esc 回到试查前的位置，回车或点击正文确认跳转。
+- 在阅读中选词或查找，切到编辑后光标落在可准确定位的文字末尾。
 - 同名标签补充上级目录，按 ⌘K / Ctrl+K 搜索文件和路径，可跨窗口切换。拖动标签排序，右键固定或批量关闭，中键关闭当前点击的标签。批量关闭跳过固定标签。
 - 点击 Markdown 中指向 Markdown 或 PDF 的相对链接可在应用内打开，支持标题和 `#page=4`。目标位于当前目录外时会先询问。
 - 鼠标停留在图标上查看提示与快捷键。设置中可调整阅读宽度、行距和段距。专注模式下把鼠标移到窗口顶部显示工具栏，按 Esc 退出。
@@ -99,7 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/
 需要指定版本时，把变量传给管道右侧的 Bash。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | VERSION=v0.1.5 bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | VERSION=v0.1.6 bash
 ```
 
 **Windows x64** · 打开 PowerShell，运行以下命令并按安装向导操作。安装完成后从开始菜单打开 MarkPulse。
@@ -111,7 +123,7 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 可选的版本与静默模式可以独立使用。下面的示例安装指定版本，向 NSIS 传入 [静默参数 /S](https://nsis.sourceforge.io/Docs/Chapter3.html)。去掉第一行使用最新版，去掉第二行显示安装向导。
 
 ```powershell
-$env:VERSION = 'v0.1.5'
+$env:VERSION = 'v0.1.6'
 $env:SILENT = '1'
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
 Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
@@ -125,12 +137,12 @@ Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
 
 | 设备 | 安装包名称示例 |
 | --- | --- |
-| Mac · Apple 菜单 → 关于本机 → 芯片为 Apple M 系列 | `MarkPulse-v0.1.5-macos-aarch64.dmg` |
-| Mac · 处理器为 Intel | `MarkPulse-v0.1.5-macos-x64.dmg` |
-| Windows x64 · 安装向导 | `MarkPulse-v0.1.5-windows-x64-setup.exe` |
-| Windows x64 · MSI 安装包 | `MarkPulse-v0.1.5-windows-x64.msi` |
+| Mac · Apple 菜单 → 关于本机 → 芯片为 Apple M 系列 | `MarkPulse-v0.1.6-macos-aarch64.dmg` |
+| Mac · 处理器为 Intel | `MarkPulse-v0.1.6-macos-x64.dmg` |
+| Windows x64 · 安装向导 | `MarkPulse-v0.1.6-windows-x64-setup.exe` |
+| Windows x64 · MSI 安装包 | `MarkPulse-v0.1.6-windows-x64.msi` |
 
-**macOS** · 在终端执行 `shasum -a 256 MarkPulse-v0.1.5-macos-aarch64.dmg`，按实际文件名替换。双击 DMG，将 MarkPulse.app 拖入「应用程序」，推出磁盘映像后再启动。
+**macOS** · 在终端执行 `shasum -a 256 MarkPulse-v0.1.6-macos-aarch64.dmg`，按实际文件名替换。双击 DMG，将 MarkPulse.app 拖入「应用程序」，推出磁盘映像后再启动。
 
 如果只因未签名或未公证而无法打开，优先按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中确认来源。仅在已验证文件、信任该版本并了解清除隔离标记的影响时，才可对这个应用执行以下命令。装在个人目录时把路径改为 `"$HOME/Applications/MarkPulse.app"`。若系统报告恶意软件或文件损坏，请停止安装。
 
@@ -138,7 +150,7 @@ Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
 xattr -cr /Applications/MarkPulse.app
 ```
 
-**Windows** · 在 PowerShell 执行 `Get-FileHash .\MarkPulse-v0.1.5-windows-x64-setup.exe -Algorithm SHA256`，按实际文件名替换。双击 EXE 或 MSI，二选一即可。若出现 [SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) 提醒，点击「更多信息」核对文件与发布者。只有在确认为信誉不足提示、来源及校验均可信且设备策略允许时才选择「仍要运行」。若报告威胁或组织策略禁止运行，请停止，不要关闭系统防护。
+**Windows** · 在 PowerShell 执行 `Get-FileHash .\MarkPulse-v0.1.6-windows-x64-setup.exe -Algorithm SHA256`，按实际文件名替换。双击 EXE 或 MSI，二选一即可。若出现 [SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) 提醒，点击「更多信息」核对文件与发布者。只有在确认为信誉不足提示、来源及校验均可信且设备策略允许时才选择「仍要运行」。若报告威胁或组织策略禁止运行，请停止，不要关闭系统防护。
 
 ### 默认打开方式
 
@@ -188,6 +200,7 @@ pnpm tauri dev
 | 切换分屏 | ⌘\ | Ctrl+\ |
 | Markdown 大纲 | ⇧⌘O | Ctrl+Shift+O |
 | 查找 / 替换 | ⌘F / ⌥⌘F | Ctrl+F / Ctrl+H |
+| 查找框内下一处 / 上一处 | Enter / ⇧Enter | Enter / Shift+Enter |
 | 命令面板 | ⌘K 或 ⇧⌘P | Ctrl+K 或 Ctrl+Shift+P |
 | 快捷键速查 / 设置 | ⌘/ 或 ⌘, | Ctrl+/ 或 Ctrl+, |
 | 主题画廊 / 特效开关 | ⇧⌘L / ⌥⌘L | Ctrl+Shift+L / Ctrl+Alt+L |

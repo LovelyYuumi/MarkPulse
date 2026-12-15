@@ -81,6 +81,7 @@ describe("commands and themes", () => {
     expect(matches("aA", "a", true)).toHaveLength(1);
     expect(matches("aA", "a")).toHaveLength(2);
     expect(matches("aA", "")).toHaveLength(0);
+    expect(matches("{3} {}", "{3}")).toEqual([{ from: 0, to: 3 }]);
   });
   for (const mac of [true, false])
     it("has unique bindings on " + (mac ? "macOS" : "Windows"), () => {
@@ -89,6 +90,7 @@ describe("commands and themes", () => {
       expect(keys).toHaveLength(new Set(keys).size);
       const key = (code: string, other = {}) =>
         resolveKey(entries, { code, metaKey: mac, ctrlKey: !mac, ...other } as KeyboardEvent, mac);
+      expect(key("", { metaKey: false, ctrlKey: false })).toBeUndefined();
       expect(key("KeyP", { shiftKey: true })).toBe("palette");
       expect(key("KeyE", { isComposing: true })).toBeUndefined();
       expect(key(mac ? "KeyF" : "KeyH", { altKey: mac })).toBe("replace");

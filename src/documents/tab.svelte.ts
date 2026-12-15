@@ -54,6 +54,7 @@ export class Tab {
   query = $state("");
   sensitive = $state(false);
   matchIndex = 0;
+  markMatches?: (hits: import("../commands/find").Match[], current: number, move: boolean) => void;
   hash = $state("");
   pdfOffset = 0;
   rotation = $state(0);

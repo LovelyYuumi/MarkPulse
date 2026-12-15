@@ -141,6 +141,8 @@ fn main() {
                         include_str!("diagram_perf.js")
                     } else if std::env::args().nth(2).as_deref() == Some("--diagrams") {
                         include_str!("diagram_smoke.js")
+                    } else if std::env::args().nth(2).as_deref() == Some("--find") {
+                        include_str!("find_smoke.js")
                     } else {
                         include_str!("reader_bench.js")
                     },

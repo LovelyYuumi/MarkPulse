@@ -2,6 +2,7 @@
   import { onMount, tick } from "svelte";
   import { ArrowUp, ArrowDown, X, CaseSensitive, History, Replace } from "lucide-svelte";
   import { matches, visibleText, type Match } from "../commands/find";
+  import { highlightReader, previewIndex } from "../reader/findHighlights";
   import { sourceAnchor } from "../documents/navigation";
   import type { Tab } from "../documents/tab.svelte";
   let {
@@ -21,7 +22,10 @@
     index = $state(-1);
   let input: HTMLInputElement;
   let hits = $state.raw<Match[]>([]);
-  let rangeFor: ReturnType<typeof visibleText>["rangeFor"] | undefined;
+  let reader: HTMLElement | null = null;
+  let content: ReturnType<typeof visibleText> | undefined;
+  let paint: ReturnType<typeof highlightReader> | undefined;
+  let pairs: Map<number, number> | undefined;
   let start:
     | {
         scroller: HTMLElement;
@@ -57,71 +61,75 @@
     }
     close();
   }
-  function show(n: number, commit = false) {
-    if (!hits.length) return;
-    if (commit) confirmed = true;
-    index = (n + hits.length) % hits.length;
-    tab.matchIndex = index;
-    const hit = hits[index];
-    if (tab.view) {
-      tab.view.dispatch({ selection: { anchor: hit.from, head: hit.to }, scrollIntoView: true });
-    } else if (rangeFor) {
-      const range = rangeFor(hit);
-      tab.seek = sourceAnchor(tab.text, range);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-      const reader = document.querySelector<HTMLElement>(".reader");
-      if (reader) {
-        const rect = range.getBoundingClientRect(),
-          bounds = reader.getBoundingClientRect();
-        reader.scrollTop += rect.top - bounds.top - reader.clientHeight * 0.35;
-        range.startContainer.parentElement
-          ?.closest("td,th,pre")
-          ?.scrollIntoView({ block: "nearest", inline: "center" });
-      }
-    }
+  function show(n: number, move: boolean) {
+    if (!mounted) return;
+    index = n;
+    tab.matchIndex = Math.max(0, index);
+    tab.markMatches?.(hits, index, move);
+    paint?.select(tab.view ? (pairs?.get(index) ?? -1) : index);
+    if (!move || index < 0 || tab.view || !content || !reader) return;
+    const range = content.rangeFor(hits[index]);
+    tab.seek = sourceAnchor(tab.text, range);
+    const rect = range.getBoundingClientRect(),
+      bounds = reader.getBoundingClientRect();
+    reader.scrollTop += rect.top - bounds.top - reader.clientHeight * 0.35;
+    const pre = range.startContainer.parentElement?.closest("pre");
+    const horizontal = pre && pre.scrollWidth > pre.clientWidth ? pre : reader;
+    const box = horizontal.getBoundingClientRect();
+    if (rect.left < box.left || rect.right > box.right)
+      horizontal.scrollLeft += rect.left - box.left - (horizontal.clientWidth - rect.width) / 2;
   }
   function scan(move = false) {
     if (!mounted) return;
-    const content = tab.view ? null : document.querySelector<HTMLElement>(".reader");
-    const visible = content && tab.query ? visibleText(content) : null;
-    rangeFor = visible?.rangeFor;
-    hits = matches(visible?.text ?? tab.text, tab.query, tab.sensitive);
-    index = -1;
+    paint?.destroy();
+    paint = undefined;
+    pairs = undefined;
+    const next = document.querySelector<HTMLElement>(".reader");
+    if (reader !== next) {
+      reader = next;
+      content = undefined;
+    }
+    if (reader && tab.query) content ??= visibleText(reader);
+    const rendered = content ? matches(content.text, tab.query, tab.sensitive) : [];
+    hits = tab.view ? matches(tab.text, tab.query, tab.sensitive) : rendered;
+    if (reader && content && rendered.length) {
+      paint = highlightReader(reader, content, rendered);
+      if (tab.view) pairs = previewIndex(content, rendered, hits, tab.view.state.doc);
+    }
+    let target = Math.min(tab.matchIndex, hits.length - 1);
     if (move) {
       changed = true;
       confirmed = false;
       tab.seek = undefined;
-      tab.matchIndex = 0;
-      if (!tab.view) window.getSelection()?.removeAllRanges();
-      show(0);
+      target = 0;
     } else if (tab.view && replace && tab.seek) {
       const seek = tab.seek;
-      const next = hits.findIndex((h) => h.from === seek.from && h.to === seek.to);
-      if (next >= 0) {
-        show(next, true);
+      const found = hits.findIndex((h) => h.from === seek.from && h.to === seek.to);
+      // A phrase can cross Markdown delimiters and be absent from this source block.
+      target = found;
+      if (found >= 0) {
+        move = confirmed = true;
         tab.seek = undefined;
       }
     }
+    if (seed !== undefined && hits.length && !move) {
+      const offset = typeof seed === "number" ? seed : content?.offsetFor(seed);
+      const picked = hits.findIndex((h) => h.from === offset);
+      if (picked >= 0) target = picked;
+    }
+    seed = undefined;
+    show(hits.length ? target : -1, move);
   }
   function navigate(direction: number) {
-    show(
-      index === -1
-        ? direction < 0
-          ? hits.length - 1
-          : Math.min(tab.matchIndex, hits.length - 1)
-        : index + direction,
-      true,
-    );
+    if (!hits.length) return;
+    confirmed = true;
+    tab.seek = undefined;
+    const next = index < 0 && direction < 0 ? -1 : index + direction;
+    show((next + hits.length) % hits.length, true);
   }
   function change(all = false) {
     const view = tab.view;
-    if (!view || !hits.length) return;
-    if (!all && index < 0) {
-      navigate(1);
-      return;
-    }
+    if (!view || !hits.length || index < 0) return;
     const list = all ? hits : [hits[index]];
     const end = list[0].from + replacement.length;
     confirmed = true;
@@ -132,7 +140,7 @@
     });
     tick().then(() => {
       scan();
-      if (!all)
+      if (!all && hits.length)
         show(
           Math.max(
             0,
@@ -142,7 +150,9 @@
         );
     });
   }
-  export function focus() {
+  let seed: Range | number | undefined;
+  export function focus(selection?: Range | number) {
+    if (selection !== undefined) seed = selection;
     input.focus();
     input.select();
   }
@@ -154,21 +164,49 @@
       if (event.target instanceof Element && event.target.closest(".workspace")) confirmed = true;
     };
     document.addEventListener("pointerdown", clicked);
+    // Async syntax highlighting and split previews replace text nodes after input.
+    let frame = 0;
+    const observer = new MutationObserver((records) => {
+      if (records.some(({ target }) => target === container)) observeReader();
+      content = undefined;
+      if (!frame && tab.query)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          scan();
+        });
+    });
+    const container = document.querySelector(".document");
+    function observeReader() {
+      observer.disconnect();
+      if (!container) return;
+      observer.observe(container, { childList: true });
+      const article = container.querySelector(".reader");
+      if (article)
+        observer.observe(article, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+          attributeFilter: ["open", "hidden"],
+        });
+    }
+    observeReader();
     return () => {
       mounted = false;
       document.removeEventListener("pointerdown", clicked);
-      if (!tab.view) window.getSelection()?.removeAllRanges();
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      paint?.destroy();
+      tab.markMatches?.([], -1, false);
     };
   });
   $effect(() => {
-    const current = tab.text,
+    const text = tab.text,
       view = tab.view;
-    if (current || view || replace)
-      tick().then(() => {
-        if (view && start?.scroller !== view.scrollDOM) capture();
-        scan();
-      });
-    else tick().then(() => scan());
+    tick().then(() => {
+      if (!mounted || text !== tab.text || view !== tab.view) return;
+      if (view && start?.scroller !== view.scrollDOM) capture();
+      scan();
+    });
   });
   function keydown(e: KeyboardEvent) {
     if (e.isComposing || e.key !== "Enter") return;
@@ -177,7 +215,9 @@
     else change();
   }
   function update(e: Event) {
-    if (!(e as InputEvent).isComposing) tick().then(() => scan(true));
+    if ((e as InputEvent).isComposing) return;
+    tab.query = input.value;
+    scan(true);
   }
 </script>
 
@@ -186,7 +226,7 @@
     bind:this={input}
     placeholder="查找"
     aria-label="查找"
-    bind:value={tab.query}
+    value={tab.query}
     oninput={update}
     oncompositionend={update}
     onkeydown={keydown}
@@ -202,23 +242,33 @@
     >{/if}
   <button
     aria-label="区分大小写"
+    data-tip="区分大小写"
     aria-pressed={tab.sensitive}
     onclick={() => {
       tab.sensitive = !tab.sensitive;
       scan(true);
     }}><CaseSensitive size={16} /></button
   >
-  <small aria-live="polite">{index + 1} / {hits.length}</small>
-  <button aria-label="上一处" disabled={!hits.length} onclick={() => navigate(-1)}
-    ><ArrowUp size={15} /></button
+  <small aria-live="polite"
+    >{#if tab.query && !hits.length}无结果{:else if index < 0 && hits.length}请先选择源码匹配项（共 {hits.length}
+      处）{:else}{index + 1} / {hits.length}{/if}</small
   >
-  <button aria-label="下一处" disabled={!hits.length} onclick={() => navigate(1)}
-    ><ArrowDown size={15} /></button
+  <button
+    aria-label="上一处"
+    data-tip="上一处 · Shift + Enter"
+    disabled={!hits.length}
+    onclick={() => navigate(-1)}><ArrowUp size={15} /></button
+  >
+  <button
+    aria-label="下一处"
+    data-tip="下一处 · Enter"
+    disabled={!hits.length}
+    onclick={() => navigate(1)}><ArrowDown size={15} /></button
   >
   {#if replace}
     <input placeholder="替换为" aria-label="替换为" bind:value={replacement} onkeydown={keydown} />
-    <button disabled={!hits.length} onclick={() => change()}>替换</button>
-    <button disabled={!hits.length} onclick={() => change(true)}>全部替换</button>
+    <button disabled={index < 0} onclick={() => change()}>替换</button>
+    <button disabled={index < 0} onclick={() => change(true)}>全部替换</button>
   {:else}
     <button aria-label="展开替换" data-tip="查找替换" data-command="replace" onclick={showReplace}
       ><Replace size={15} /></button
@@ -229,19 +279,12 @@
 
 <style>
   .findbar {
-    position: absolute;
-    z-index: 7;
-    top: 6px;
-    right: 12px;
-    max-width: calc(100% - 24px);
-    border: 1px solid var(--edge);
-    border-radius: 13px;
-    box-shadow: 0 6px 26px #0b183525;
+    flex: none;
     display: flex;
     align-items: center;
     justify-content: flex-end;
     flex-wrap: wrap;
-    padding: 6px 9px;
+    padding: 7px 12px;
     gap: 5px;
     font-size: 13px;
     background: var(--paper);
@@ -249,17 +292,22 @@
   }
   input {
     height: 29px;
-    width: 155px;
+    width: clamp(145px, 23vw, 280px);
     background: var(--soft);
     color: inherit;
     border: 1px solid var(--edge);
     padding: 0 9px;
     border-radius: 7px;
-    outline-color: var(--accent);
+    outline: none;
+  }
+  input:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--tint);
   }
   small {
     color: var(--muted);
-    min-width: 40px;
+    font-variant-numeric: tabular-nums;
+    min-width: 44px;
     text-align: center;
   }
   button {

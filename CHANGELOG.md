@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.6 · 2026-12-15
+
+- Highlight the current match and other results independently of input focus in reading, source, split and text-based PDF views.
+- Keep the text search bar clear of the document. Respect IME composition, handle literal braces, refresh highlights after preview changes and limit drawing on repetitive documents.
+- Carry the selected occurrence into Replace. Ask the reader to choose a source match if Markdown formatting prevents an exact match.
+- Exercise search navigation and highlight cleanup in the bundled macOS and Windows WebViews during CI.
+
 ## 0.1.5 · 2026-12-14
 
 - Download stable updates in the background, verify the signed version and platform, retry or cancel a download and schedule installation.

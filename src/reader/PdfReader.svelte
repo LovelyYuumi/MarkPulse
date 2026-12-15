@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SvelteMap } from "svelte/reactivity";
   import { onMount, tick, untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import {
@@ -12,7 +13,7 @@
   import type { Match } from "../commands/find";
   import { pdfMatches } from "./pdfSearch";
   import { pageScale, validPage } from "./pdf";
-  import { highlightHit, observePages } from "./pdfSurface";
+  import { highlightPage, observePages } from "./pdfSurface";
   import "./pdf.css";
 
   let { tab }: { tab: Tab } = $props();
@@ -191,18 +192,27 @@
     });
   });
 
+  const byPage = new SvelteMap<number, Hit[]>();
+  let pendingHit: Hit | undefined;
+  function markPage(page: number) {
+    const sheet = pageNode(page);
+    const current = results[selected];
+    if (!sheet || !current || !sheet.querySelector(".pdf-text")) return;
+    const scroll = pendingHit === current && page === current.page;
+    highlightPage(sheet, byPage.get(page) ?? [], current, scroll);
+    if (scroll) pendingHit = undefined;
+  }
   function mark() {
-    stack?.querySelectorAll(".pdf-hit").forEach((el) => el.remove());
-    const hit = results[selected];
-    if (!hit || (!preview && !confirmed)) return;
-    const el = pageNode(hit.page);
-    if (el) highlightHit(el, hit);
+    for (const layer of stack?.querySelectorAll(".pdf-page > .pdf-text") ?? []) {
+      markPage(Number(layer.parentElement?.dataset.page));
+    }
   }
   function selectHit(n: number, commit = true) {
     if (commit) confirmed = true;
     if (!results.length) return;
     selected = (n + results.length) % results.length;
     tab.matchIndex = selected;
+    pendingHit = results[selected];
     gotoPage(results[selected].page);
     mark();
   }
@@ -211,6 +221,8 @@
       term = query.trim(),
       open = tab.pdfFind;
     results = [];
+    pendingHit = undefined;
+    byPage.clear();
     selected = 0;
     searching = false;
     stack?.querySelectorAll(".pdf-hit").forEach((el) => el.remove());
@@ -232,9 +244,17 @@
           }
           if (hits.length >= 10000) break;
         }
+        for (const hit of hits) {
+          const page = byPage.get(hit.page);
+          if (page) page.push(hit);
+          else byPage.set(hit.page, [hit]);
+        }
         results = hits;
         if (preview) selectHit(0, false);
-        else selected = Math.min(tab.matchIndex, Math.max(0, hits.length - 1));
+        else {
+          selected = Math.min(tab.matchIndex, Math.max(0, hits.length - 1));
+          mark();
+        }
       } catch {
         if (!cancelled) results = [];
       } finally {
@@ -494,6 +514,7 @@
             role="group"
             aria-label={"第 " + (index + 1) + " 页，共 " + sizes.length + " 页"}
             class="pdf-page"
+            data-page={index + 1}
             class:skipped={tab.layout === 1 && tab.pdfPage !== index + 1}
             style:width={size.width * scale + "px"}
             style:height={size.height * scale + "px"}
@@ -505,7 +526,7 @@
               thumb: false,
               measured,
               ready: () => {
-                if (results[selected]?.page === index + 1) mark();
+                markPage(index + 1);
               },
             }}
           ></div>

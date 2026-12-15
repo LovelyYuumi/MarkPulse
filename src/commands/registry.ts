@@ -107,6 +107,7 @@ export function bindingFor(e: KeyboardEvent) {
 export function resolveKey(entries: Entry[], e: KeyboardEvent, mac: boolean) {
   if (e.isComposing || e.getModifierState?.("AltGraph")) return;
   const key = bindingFor(e);
+  if (!key) return;
   const mod = mac ? "Meta" : "Control";
   if (key === mod + "+Shift+P") return "palette";
   if (key === mod + "+Shift+Equal") return "larger";

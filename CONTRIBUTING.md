@@ -29,6 +29,8 @@ For file-handling changes, use disposable fixtures to cover UTF-8 BOM, LF, CRLF,
 
 ## Release checks
 
+After a frontend build, run `cargo run --manifest-path src-tauri/Cargo.toml --release --locked --example reader_bench --features tauri/custom-protocol -- tests/fixtures/find.md --find` to verify focus, match navigation and cleanup in the bundled WebView. CI runs this check on macOS and Windows.
+
 Run `src-tauri/target/release/examples/reader_bench --diagram-perf` after building the bundled reader benchmark to exercise 36 charts. It checks node identities, offscreen refresh, scroll stability, zoom and split editing. Compare frame intervals on the same machine.
 
 See the [benchmark and platform coverage](docs/stage4-verification.md). Main builds retain a verified installer set for seven days. Tag the same commit after the three desktop jobs and manifest check succeed. If artifacts expire, rerun CI on the same main revision first. The Release workflow verifies the version and hashes again. Run **Test published installers** after publication to exercise the latest and pinned installers on fresh hosted machines.

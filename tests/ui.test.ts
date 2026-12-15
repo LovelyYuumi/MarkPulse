@@ -515,6 +515,207 @@ describe("reading workflows", () => {
     await tick();
     await tick();
   };
+  function fakeHighlights() {
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+      () => [new DOMRect()] as unknown as DOMRectList,
+    );
+    const registry = new Map<string, Set<Range>>();
+    vi.stubGlobal("CSS", { ...globalThis.CSS, highlights: registry });
+    vi.stubGlobal(
+      "Highlight",
+      class extends Set<Range> {
+        constructor(...ranges: Range[]) {
+          super(ranges);
+        }
+      },
+    );
+    return { registry, current: () => [...(registry.get("mp-current") ?? [])][0] };
+  }
+  it("paints all rendered matches across inline markup without taking focus or changing the document", async () => {
+    const { registry, current } = fakeHighlights();
+    await launch("test.md", "Key**word** and KEYWORD\n\n> Keyword");
+    const reader = document.querySelector(".reader")!;
+    const text = reader.textContent;
+    key("KeyF", "f");
+    await tick();
+    const field = document.querySelector<HTMLInputElement>(".findbar input")!;
+    await inputText(field, "Keyword");
+    expect(document.activeElement).toBe(field);
+    expect(current().toString()).toBe("Keyword");
+    expect(current().endContainer.parentElement?.tagName).toBe("STRONG");
+    expect(registry.get("mp-find")?.size).toBe(2);
+    expect(window.getSelection()?.toString()).toBe("");
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", code: "Enter", shiftKey: true, bubbles: true }),
+    );
+    await tick();
+    expect(current().startContainer.parentElement?.closest("blockquote")).toBeTruthy();
+    click("下一处");
+    click("下一处");
+    await tick();
+    expect(current().toString()).toBe("KEYWORD");
+    click("区分大小写");
+    await tick();
+    expect(registry.get("mp-find")?.size).toBe(1);
+    expect(reader.textContent).toBe(text);
+    await inputText(field, "missing");
+    expect(registry.size).toBe(0);
+    expect(document.querySelector(".findbar small")?.textContent).toBe("无结果");
+    await inputText(field, "Keyword");
+    click("关闭查找");
+    await tick();
+    expect(registry.size).toBe(0);
+  });
+  it("waits for IME composition and updates results on folding and reopening", async () => {
+    const { registry, current } = fakeHighlights();
+    await launch("demo.json", '{"a":"查找","b":{"key":"查找"}}');
+    await vi.waitFor(() => expect(document.querySelector(".json-bar")).toBeTruthy());
+    key("KeyF", "f");
+    await tick();
+    const field = document.querySelector<HTMLInputElement>(".findbar input")!;
+    field.value = "查";
+    field.dispatchEvent(new InputEvent("input", { isComposing: true, bubbles: true }));
+    await tick();
+    expect(registry.size).toBe(0);
+    field.value = "查找";
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    field.dispatchEvent(new Event("compositionend", { bubbles: true }));
+    await vi.waitFor(() => expect(current()?.toString()).toBe("查找"));
+    expect(registry.get("mp-find")?.size).toBe(1);
+    const fold = document.querySelectorAll<HTMLButtonElement>(".reader pre button")[1];
+    fold.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".findbar small")?.textContent).toContain("1 / 1"),
+    );
+    fold.click();
+    await vi.waitFor(() =>
+      expect(document.querySelector(".findbar small")?.textContent).toContain("1 / 2"),
+    );
+    click("下一处");
+    click("关闭查找");
+    await tick();
+    key("KeyF", "f");
+    await vi.waitFor(() =>
+      expect(document.querySelector(".findbar small")?.textContent).toContain("2 / 2"),
+    );
+    expect(current()?.toString()).toBe("查找");
+  });
+  it("starts at the actual selected occurrence and preserves it for replacement", async () => {
+    const { current } = fakeHighlights();
+    await launch("test.md", "hello and **hello**");
+    const selected = document.createRange();
+    selected.selectNodeContents(document.querySelector("strong")!.firstChild!);
+    window.getSelection()!.removeAllRanges();
+    window.getSelection()!.addRange(selected);
+    key("KeyF", "f");
+    await vi.waitFor(() => expect(current()?.startContainer.parentElement?.tagName).toBe("STRONG"));
+    click("展开替换");
+    await vi.waitFor(() => expect(document.querySelector(".cm-editor .find-current")).toBeTruthy());
+    expect(document.querySelector(".findbar small")?.textContent).toContain("2 / 2");
+    const field = document.querySelector<HTMLInputElement>('[aria-label="替换为"]')!;
+    await inputText(field, "world");
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }),
+    );
+    await tick();
+    expect(document.querySelector(".cm-content")?.textContent).toBe("hello and **world**");
+    expect(document.querySelector(".cm-editor .find-current")?.textContent).toBe("hello");
+  });
+  it("requires explicit navigation before replacing an ambiguous rendered phrase", async () => {
+    fakeHighlights();
+    await launch("ambiguous.md", "Key**word**\n\nKeyword");
+    key("KeyF", "f");
+    await tick();
+    await inputText(document.querySelector(".findbar input")!, "Keyword");
+    click("展开替换");
+    await vi.waitFor(() =>
+      expect(document.querySelector(".findbar small")?.textContent).toContain("请先选择"),
+    );
+    const field = document.querySelector<HTMLInputElement>('[aria-label="替换为"]')!;
+    await inputText(field, "changed");
+    const replace = () =>
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true }),
+      );
+    replace();
+    await tick();
+    expect(document.querySelector(".cm-content")?.textContent).toBe("Key**word**Keyword");
+    expect(document.querySelector(".cm-editor .find-current")).toBeNull();
+    click("下一处");
+    await tick();
+    expect(document.querySelector(".cm-editor .find-current")?.textContent).toBe("Keyword");
+    replace();
+    await tick();
+    expect(document.querySelector(".cm-content")?.textContent).toBe("Key**word**changed");
+  });
+  it("pairs split results by source block, skips hidden links, and updates both after edits", async () => {
+    const { registry, current } = fakeHighlights();
+    const { EditorView } = await import("@codemirror/view");
+    await launch("test.md", "[url](https://sample.com)\n\n**Sample** and sample");
+    click("双栏分屏");
+    await vi.waitFor(() => expect(document.querySelector(".cm-editor")).toBeTruthy());
+    const view = EditorView.findFromDOM(document.querySelector(".cm-editor")!)!;
+    key("KeyF", "f");
+    await tick();
+    await inputText(document.querySelector(".findbar input")!, "sample");
+    expect(document.querySelectorAll(".cm-editor .find-hit")).toHaveLength(3);
+    expect(current()).toBeUndefined();
+    expect(registry.get("mp-find")?.size).toBe(2);
+    click("下一处");
+    await tick();
+    expect(current().toString()).toBe("Sample");
+    expect(document.querySelector(".cm-editor .find-current")?.textContent).toBe("Sample");
+    expect(view.state.selection.main.empty).toBe(true);
+    expect(undoDepth(view.state)).toBe(0);
+    view.dispatch({ changes: { from: view.state.doc.length, insert: " and sample" } });
+    await vi.waitFor(() => {
+      expect(registry.get("mp-find")?.size).toBe(2);
+      expect(current()?.startContainer.isConnected).toBe(true);
+    });
+    expect(document.querySelectorAll(".cm-editor .find-hit")).toHaveLength(4);
+    click("关闭查找");
+    await tick();
+    expect(document.querySelector(".cm-editor .find-hit")).toBeNull();
+    expect(registry.size).toBe(0);
+  });
+  it("keeps search results visible without the custom highlight API and removes the overlay on Escape", async () => {
+    vi.stubGlobal("Highlight", undefined);
+    vi.spyOn(HTMLElement.prototype, "getClientRects").mockImplementation(
+      () => [new DOMRect()] as unknown as DOMRectList,
+    );
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(
+      () => [new DOMRect(0, 0, 50, 14)] as unknown as DOMRectList,
+    );
+    await launch("demo.txt", "hi hi");
+    key("KeyF", "f");
+    await tick();
+    await inputText(document.querySelector(".findbar input")!, "hi");
+    await vi.waitFor(() => expect(document.querySelectorAll(".find-overlay span")).toHaveLength(2));
+    expect(document.querySelector(".find-overlay .find-current")).toBeTruthy();
+    key("Escape", "Escape", { ctrlKey: false });
+    await tick();
+    expect(document.querySelector(".find-overlay")).toBeNull();
+  });
+  it("paints repeated PDF hits including text split between spans on a loaded page", async () => {
+    const { highlightPage } = await import("../src/reader/pdfSurface");
+    const sheet = document.createElement("div");
+    sheet.innerHTML = '<div class="pdf-text"><span>h</span><span>i hi</span></div>';
+    const words: string[] = [];
+    vi.spyOn(Range.prototype, "getClientRects").mockImplementation(function (this: Range) {
+      words.push(this.toString());
+      return [new DOMRect(0, 0, 30, 18)] as unknown as DOMRectList;
+    });
+    const matches = [
+      { from: 0, to: 2 },
+      { from: 3, to: 5 },
+    ];
+    highlightPage(sheet, matches, matches[1], true);
+    expect(words).toEqual(["hi", "hi"]);
+    expect(sheet.querySelectorAll(".pdf-hit")).toHaveLength(2);
+    expect(sheet.lastElementChild?.classList.contains("find-current")).toBe(true);
+    highlightPage(sheet, [], undefined, false);
+    expect(sheet.querySelector(".pdf-hit")).toBeNull();
+  });
   it("positions insertion after a reading hit at line 103 without selecting or deleting it", async () => {
     const { EditorView } = await import("@codemirror/view");
     const text = "# North\n" + "\n".repeat(101) + "LastStop 17";
