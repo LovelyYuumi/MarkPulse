@@ -12,9 +12,9 @@ function normalize(text: string) {
   return folded.normalize("NFKC");
 }
 
-export function pdfMatches(text: string, query: string) {
+export function pdfMatches(text: string, query: string, sensitive = false) {
   const folded = normalize(text);
-  const hits = matches(folded, normalize(query));
+  const hits = matches(folded, normalize(query), sensitive);
   if (!hits.length || folded === text) return hits;
 
   // Convert positions in expanded ligatures or combined characters back to the text layer.

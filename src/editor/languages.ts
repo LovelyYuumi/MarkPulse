@@ -4,8 +4,13 @@ import type { Language } from "../documents/format";
 
 export async function loadLanguage(language: Language): Promise<Extension> {
   switch (language) {
-    case "markdown":
-      return (await import("@codemirror/lang-markdown")).markdown();
+    case "markdown": {
+      const [{ markdown, markdownLanguage }, { markdownEditingExtensions }] = await Promise.all([
+        import("@codemirror/lang-markdown"),
+        import("./markdownActions"),
+      ]);
+      return [markdown({ base: markdownLanguage }), markdownEditingExtensions()];
+    }
     case "javascript":
     case "jsx":
     case "typescript":

@@ -1,6 +1,18 @@
 import MarkdownIt from "markdown-it";
 import footnote from "markdown-it-footnote";
 
+export interface RenderOptions {
+  allowRemote?: boolean;
+}
+
+const ALERT_TITLES: Record<string, string> = {
+  note: "说明 · Note",
+  tip: "提示 · Tip",
+  important: "重要 · Important",
+  warning: "警告 · Warning",
+  caution: "注意 · Caution",
+};
+
 const md = new MarkdownIt({ html: false, linkify: true, breaks: false }).use(
   footnote as unknown as (md: MarkdownIt) => void,
 );
@@ -23,6 +35,43 @@ for (const kind of [
     return fallback(tokens, i, options);
   };
 }
+md.renderer.rules.table_open = (tokens, i, options) =>
+  '<div class="table-wrap">' + fallback(tokens, i, options);
+md.renderer.rules.table_close = (tokens, i, options) => fallback(tokens, i, options) + "</div>";
+
+md.core.ruler.after("inline", "alerts", (state) => {
+  const tokens = state.tokens;
+  for (let i = 0; i < tokens.length - 3; i++) {
+    if (
+      tokens[i].type !== "blockquote_open" ||
+      tokens[i + 1].type !== "paragraph_open" ||
+      tokens[i + 2].type !== "inline"
+    )
+      continue;
+    const first = tokens[i + 2].children?.[0];
+    if (!first || first.type !== "text") continue;
+    const match = first.content.match(/^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*$/i);
+    if (!match) continue;
+    const kind = match[1].toLowerCase();
+    tokens[i].attrJoin("class", `alert alert-${kind}`);
+    tokens[i + 1].attrJoin("class", "alert-title");
+    first.content = ALERT_TITLES[kind];
+    const nextChild = tokens[i + 2].children?.[1];
+    if (nextChild?.type === "softbreak" || nextChild?.type === "hardbreak") {
+      // Split the alert title onto its own paragraph so the body keeps normal spacing.
+      const rest = tokens[i + 2].children!.slice(2);
+      tokens[i + 2].children = [first];
+      if (rest.length) {
+        const pOpen = new state.Token("paragraph_open", "p", 1);
+        const body = new state.Token("inline", "", 0);
+        body.children = rest;
+        const pClose = new state.Token("paragraph_close", "p", -1);
+        tokens.splice(i + 4, 0, pOpen, body, pClose);
+      }
+    }
+  }
+});
+
 md.core.ruler.after("inline", "tasks", (state) => {
   state.tokens.forEach((t, i, all) => {
     if (t.type !== "inline" || all[i - 2]?.type !== "list_item_open") return;
@@ -40,12 +89,23 @@ md.core.ruler.after("inline", "tasks", (state) => {
     all[i - 2].attrSet("class", "task");
   });
 });
-md.renderer.rules.image = (tokens, i) => {
+md.renderer.rules.image = (tokens, i, _options, env: RenderOptions | undefined) => {
   const token = tokens[i];
   const path = token.attrGet("src") ?? "";
   const alt = escape(token.content || "图片");
-  if (/^(?:[a-z]+:|\/|\\)/i.test(path))
-    return '<span class="image-fallback">' + alt + "（外部图片未加载）</span>";
+  if (/^(?:[a-z]+:|\/|\\)/i.test(path)) {
+    if (env?.allowRemote && /^https:\/\//i.test(path)) {
+      return '<img decoding="async" data-remote-src="' + escape(path) + '" alt="' + alt + '">';
+    }
+    const isRemote = /^https?:\/\//i.test(path);
+    return (
+      '<span class="image-fallback"' +
+      (isRemote ? ' data-remote-blocked="1"' : "") +
+      ">" +
+      alt +
+      "（外部图片未加载）</span>"
+    );
+  }
   return '<img decoding="async" data-path="' + escape(path) + '" alt="' + alt + '">';
 };
 md.renderer.rules.fence = (tokens, i) => {
@@ -120,12 +180,32 @@ md.inline.ruler.before("escape", "formula", (state, silent) => {
   state.pos = stop + 1;
   return true;
 });
+function formatFrontmatter(raw: string) {
+  const lines = raw
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith("#"));
+  if (!lines.length || lines.length > 24) return "<pre>" + escape(raw) + "</pre>";
+  const pairs: [string, string][] = [];
+  for (const line of lines) {
+    const match = line.match(/^([A-Za-z0-9_\-\u4e00-\u9fa5]+):\s+(.+)$/);
+    if (!match || /^[[{|>]/.test(match[2].trim())) {
+      return "<pre>" + escape(raw) + "</pre>";
+    }
+    pairs.push([match[1], match[2].trim().replace(/^(['"])(.*)\1$/, "$2")]);
+  }
+  return (
+    '<dl class="yaml-meta">' +
+    pairs.map(([k, v]) => "<dt>" + escape(k) + "</dt><dd>" + escape(v) + "</dd>").join("") +
+    "</dl>"
+  );
+}
 md.renderer.rules.frontmatter = (tokens, i) =>
   '<details class="yaml" data-source-line="1" data-source-end="' +
   tokens[i].map![1] +
-  '"><summary>Frontmatter</summary><pre>' +
-  escape(tokens[i].content) +
-  "</pre></details>";
+  '"><summary>Frontmatter</summary>' +
+  formatFrontmatter(tokens[i].content) +
+  "</details>";
 md.renderer.rules.equation = (tokens, i) =>
   '<div class="formula" data-source-line="' +
   (tokens[i].map![0] + 1) +
@@ -183,16 +263,21 @@ function collectCharts(tokens: ReturnType<typeof md.parse>) {
 export function charts(text: string) {
   return collectCharts(md.parse(text, {}));
 }
-export function render(text: string) {
-  return md.render(text);
+export function render(text: string, options?: RenderOptions) {
+  return md.render(text, options ?? {});
 }
 
 export function headings(text: string) {
   return collectHeadings(md.parse(text, {}));
 }
 
-export function compilePreview(text: string, outline: boolean, split: boolean) {
-  const env = {};
+export function compilePreview(
+  text: string,
+  outline: boolean,
+  split: boolean,
+  allowRemote = false,
+) {
+  const env: RenderOptions = { allowRemote };
   const tokens = md.parse(text, env);
   return {
     html: split ? md.renderer.render(tokens, md.options, env) : undefined,

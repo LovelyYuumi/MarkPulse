@@ -474,7 +474,7 @@
   .error,
   .confirm .danger,
   .lost {
-    color: var(--code);
+    color: var(--danger);
   }
   label {
     gap: 5px;

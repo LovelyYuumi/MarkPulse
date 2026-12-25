@@ -16,6 +16,7 @@ import {
 } from "@codemirror/commands";
 import { findPlugin, markMatches } from "./find";
 import { loadLanguage } from "./languages";
+import type { LivePreviewContext } from "./livePreview";
 import type { Language } from "../documents/format";
 
 import { HighlightStyle, syntaxHighlighting, bracketMatching } from "@codemirror/language";
@@ -24,15 +25,35 @@ import type { Tab } from "../documents/tab.svelte";
 
 const languageSlot = new Compartment();
 const readingHit = new Compartment();
+const liveSlot = new Compartment();
 const fields = { history: historyField };
 const colors = HighlightStyle.define([
-  { tag: [tags.keyword, tags.typeName, tags.tagName], color: "var(--accent)" },
-  { tag: [tags.propertyName, tags.attributeName], color: "var(--code)" },
+  {
+    tag: [tags.keyword, tags.controlKeyword, tags.operatorKeyword, tags.typeName, tags.tagName],
+    color: "var(--keyword)",
+  },
+  {
+    tag: [
+      tags.string,
+      tags.special(tags.string),
+      tags.attributeValue,
+      tags.propertyName,
+      tags.attributeName,
+    ],
+    color: "var(--string)",
+  },
+  {
+    tag: [tags.number, tags.bool, tags.atom, tags.monospace, tags.literal],
+    color: "var(--code)",
+  },
+  {
+    tag: [tags.heading, tags.link, tags.url, tags.function(tags.variableName)],
+    color: "var(--accent)",
+  },
   { tag: tags.heading, color: "var(--accent)", fontWeight: "700" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strong, fontWeight: "bold" },
   { tag: [tags.link, tags.url], color: "var(--accent)", textDecoration: "underline" },
-  { tag: [tags.monospace, tags.literal], color: "var(--code)" },
   { tag: [tags.quote, tags.comment, tags.meta], color: "var(--muted)" },
   { tag: tags.strikethrough, textDecoration: "line-through" },
 ]);
@@ -46,6 +67,7 @@ const extensions = [
   EditorView.lineWrapping,
   languageSlot.of([]),
   readingHit.of([]),
+  liveSlot.of([]),
   syntaxHighlighting(colors),
   keymap.of([...historyKeymap, ...defaultKeymap, indentWithTab]),
   EditorView.contentAttributes.of({ "aria-label": "文档源码", spellcheck: "false" }),
@@ -131,6 +153,16 @@ export function mountEditor(parent: HTMLElement, tab: Tab) {
       const request = ++generation;
       const extension = await loadLanguage(language);
       if (request === generation) view.dispatch({ effects: languageSlot.reconfigure(extension) });
+    },
+    async setLivePreview(enabled: boolean, context?: LivePreviewContext) {
+      if (!enabled || !context) {
+        view.dispatch({ effects: liveSlot.reconfigure([]) });
+        return;
+      }
+      const { livePreviewExtensions } = await import("./livePreview");
+      if (tab.view === view) {
+        view.dispatch({ effects: liveSlot.reconfigure(livePreviewExtensions(context)) });
+      }
     },
     destroy() {
       clearFlash();

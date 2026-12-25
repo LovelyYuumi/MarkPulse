@@ -222,7 +222,7 @@
     font-size: 13px;
     gap: 8px;
     padding: 8px;
-    color: var(--code);
+    color: var(--danger);
     overflow-wrap: anywhere;
   }
   .issue span {

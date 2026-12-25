@@ -73,19 +73,66 @@ export function restore(tab: Tab, pos?: Position) {
     if (pos.line && pos.line > 1 && tab.canSplit) tab.pendingLine = pos.line;
   }
 }
+let cachedText = "";
+let cachedStarts: number[] = [0];
+
+export function lineStarts(text: string) {
+  if (text === cachedText) return cachedStarts;
+  const starts = [0];
+  for (let i = 0; i < text.length; i++) {
+    if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  }
+  cachedText = text;
+  cachedStarts = starts;
+  return starts;
+}
+
+export function lineOffset(text: string, line: number) {
+  const starts = lineStarts(text);
+  const clamped = Math.max(1, Math.min(starts.length, Math.floor(line)));
+  return starts[clamped - 1];
+}
+
+export function lineNumberAt(text: string, offset: number) {
+  const starts = lineStarts(text);
+  let lo = 0,
+    hi = starts.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (starts[mid] <= offset) lo = mid + 1;
+    else hi = mid;
+  }
+  return Math.max(1, lo);
+}
+
+export function slugify(text: string) {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s_-]/gu, "")
+    .replace(/\s+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+export function uniqueSlug(text: string, seen: Map<string, number>) {
+  const base = slugify(text);
+  const count = seen.get(base) ?? 0;
+  seen.set(base, count + 1);
+  return count ? `${base}-${count}` : base;
+}
+
 export type Anchor = { from: number; to: number; line: number };
 export function sourceAnchor(text: string, range: Range): Anchor | undefined {
   const el = range.startContainer.parentElement;
   const block =
     el?.closest<HTMLElement>("[data-source-line]") ?? el?.closest<HTMLElement>("pre.literal");
   if (!block) return;
+  const starts = lineStarts(text);
   const line = Number(block.dataset.sourceLine) || 1;
-  const end = Number(block.dataset.sourceEnd) || text.split("\n").length;
-  const start = text.split("\n", line - 1).reduce((n, s) => n + s.length + 1, 0);
-  const part = text
-    .slice(start)
-    .split("\n", end - line + 1)
-    .join("\n");
+  const end = Number(block.dataset.sourceEnd) || starts.length;
+  const start = lineOffset(text, line);
+  const finish = end < starts.length ? starts[end] - 1 : text.length;
+  const part = text.slice(start, Math.max(start, finish));
   const token = range.toString();
   if (token && token.length <= 4096) {
     const prior = document.createRange();
@@ -104,7 +151,7 @@ export function sourceAnchor(text: string, range: Range): Anchor | undefined {
       return {
         from,
         to: from + token.length,
-        line: line + part.slice(0, offsets[ordinal]).split("\n").length - 1,
+        line: lineNumberAt(text, from),
       };
     }
   }
@@ -117,13 +164,25 @@ export function selectedRange(reader: HTMLElement | null) {
   if (reader.contains(range.commonAncestorContainer)) return range;
 }
 export function anchorForHash(article: HTMLElement, hash: string) {
-  const heading = [...article.querySelectorAll("h1,h2,h3,h4,h5,h6")].find(
-    (h) =>
-      h.textContent?.trim().toLowerCase().replace(/\s+/g, "-") ===
-      hash.toLowerCase().replace(/\s+/g, "-"),
-  );
   const target = document.getElementById(hash);
-  const node = target && article.contains(target) ? target : heading;
-  node?.scrollIntoView({ block: "start" });
-  return !!node;
+  if (target && article.contains(target)) {
+    target.scrollIntoView({ block: "start" });
+    return true;
+  }
+  const normalized = hash.trim().toLowerCase();
+  const slugTarget = slugify(hash);
+  const seen = new Map<string, number>();
+  const headings = [...article.querySelectorAll("h1,h2,h3,h4,h5,h6")];
+  const exact = headings.find((h) => {
+    const raw = h.textContent ?? "";
+    const slug = uniqueSlug(raw, seen);
+    const legacy = raw.trim().toLowerCase().replace(/\s+/g, "-");
+    return (
+      slug === normalized ||
+      legacy === normalized.replace(/\s+/g, "-") ||
+      (slugTarget && slug === slugTarget)
+    );
+  });
+  exact?.scrollIntoView({ block: "start" });
+  return !!exact;
 }

@@ -6,7 +6,7 @@
 
 A desktop Markdown reader and source editor for macOS and Windows. Open a file, read it, press **⌘E** or **Ctrl+E** to edit, then save it in place. Your files stay in their original folders.
 
-[**Download v0.1.6**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.6) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**Download v0.2.0**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.2.0) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![A bilingual note in Aurora Glass](docs/images/aurora.png)
 
@@ -86,13 +86,13 @@ Requires macOS 13 or later on Apple Silicon or Intel, or Windows x64 with WebVie
 
 ### Option 1 · One command (recommended)
 
-**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.1.6 bash`.
+**macOS** · Open Terminal. The [script](scripts/install.sh) detects Apple Silicon or Intel and installs into /Applications or ~/Applications. It clears extended attributes including quarantine on the verified staged app. To pin a version, replace the final `bash` with `VERSION=v0.2.0 bash`.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | bash
 ```
 
-**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.1.6'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
+**Windows x64** · Open PowerShell. The [script](scripts/install.ps1) runs the NSIS installer. Optionally set `$env:VERSION = 'v0.2.0'` and/or `$env:SILENT = '1'` first. Close that shell afterwards to discard the variables.
 
 ```powershell
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
@@ -102,8 +102,8 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 
 Open [Releases](https://github.com/LovelyYuumi/MarkPulse/releases), expand **Assets** and download the installer and SHA256SUMS.
 
-- **Mac** · Choose `MarkPulse-v0.1.6-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.1.6-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
-- **Windows** · Choose `MarkPulse-v0.1.6-windows-x64-setup.exe` or `MarkPulse-v0.1.6-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
+- **Mac** · Choose `MarkPulse-v0.2.0-macos-aarch64.dmg` for Apple Silicon or `MarkPulse-v0.2.0-macos-x64.dmg` for Intel. Compare `shasum -a 256 <file>` against the manifest. Open the disk image, drag MarkPulse.app into Applications and eject the volume. For a trusted, verified unsigned build, review [Apple’s guidance](https://support.apple.com/guide/mac-help/mh40616/mac). Only if you intend to remove quarantine and other extended attributes, run `xattr -cr /Applications/MarkPulse.app` on this app alone.
+- **Windows** · Choose `MarkPulse-v0.2.0-windows-x64-setup.exe` or `MarkPulse-v0.2.0-windows-x64.msi`. Compare `Get-FileHash <file> -Algorithm SHA256` against the manifest, then open the installer. If SmartScreen warns about reputation, check **More info**. Proceed only for a verified, trusted file when permitted by device policy. Stop on a threat or checksum mismatch. Never disable system protection.
 
 ### Uninstall and data
 

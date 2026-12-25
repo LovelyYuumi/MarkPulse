@@ -7,6 +7,7 @@ mod diagram_copy;
 mod diagram_window;
 mod export;
 mod files;
+mod folder;
 mod library;
 mod monitor;
 mod operations;
@@ -337,25 +338,93 @@ async fn finish_window(window: WebviewWindow, quit: bool) -> Result<()> {
     Ok(())
 }
 
+fn is_forbidden_ip(ip: std::net::IpAddr) -> bool {
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+        }
+        std::net::IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_unique_local()
+                || v6.is_unicast_link_local()
+                || v6.is_multicast()
+        }
+    }
+}
+
+fn validate_remote_image_url(url: &str) -> Result<tauri::Url> {
+    let parsed = tauri::Url::parse(url).map_err(|_| "远程图片地址无效。")?;
+    if parsed.scheme() != "https" {
+        return Err("仅允许加载 HTTPS 远程图片。".into());
+    }
+    let host = parsed.host_str().ok_or("远程图片缺少主机名。")?;
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    if lower.is_empty() || lower == "localhost" || lower.ends_with(".local") {
+        return Err("已阻止访问本地或内网图片地址。".into());
+    }
+    let bare = lower.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = bare.parse::<std::net::IpAddr>() {
+        if is_forbidden_ip(ip) {
+            return Err("已阻止访问内网或回环地址图片。".into());
+        }
+    }
+    Ok(parsed)
+}
+
+fn validate_image_payload(bytes: &[u8], maybe_svg: bool) -> Result<()> {
+    if bytes.is_empty() || bytes.len() > 16 * 1024 * 1024 {
+        return Err("图片为空或超过 16 MiB。".into());
+    }
+    if assets::format(bytes).is_ok() {
+        return Ok(());
+    }
+    if maybe_svg && bytes.len() <= 4 * 1024 * 1024 {
+        let text = std::str::from_utf8(bytes).map_err(|_| "SVG 编码无效。")?;
+        if text.contains("<svg") && !text.to_ascii_lowercase().contains("<!doctype") {
+            return Ok(());
+        }
+    }
+    Err("响应内容不是受支持的安全图片格式。".into())
+}
+
 #[tauri::command]
 async fn image_bytes(
     window: WebviewWindow,
     state: State<'_, Workspace>,
     key: u64,
     relative: String,
+    allow_outside: Option<bool>,
 ) -> Result<tauri::ipc::Response> {
     let path = lock(&state.books)
         .editable_path(window.label(), key)?
         .ok_or("未保存的文档")?;
     let root = path.parent().ok_or("无效路径")?;
     let rel = Path::new(&relative);
-    if rel.components().any(|c| {
-        !matches!(
-            c,
-            std::path::Component::Normal(_) | std::path::Component::CurDir
-        )
-    }) {
-        return Err("图片超出文档目录".into());
+    if rel.is_absolute()
+        || rel.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::Prefix(_) | std::path::Component::RootDir
+            )
+        })
+    {
+        return Err("不支持绝对路径图片".into());
+    }
+    let outside_allowed = allow_outside == Some(true);
+    let ws_root = lock(&state.folders).get(window.label()).cloned();
+    if !outside_allowed
+        && ws_root.is_none()
+        && rel
+            .components()
+            .any(|c| matches!(c, std::path::Component::ParentDir))
+    {
+        return Err("OUTSIDE_DIR:图片位于当前文档目录之外".into());
     }
     let path = dunce::canonicalize(root.join(rel)).map_err(|e| e.to_string())?;
     let ext = path
@@ -363,8 +432,11 @@ async fn image_bytes(
         .unwrap_or_default()
         .to_string_lossy()
         .to_ascii_lowercase();
-    if !path.starts_with(root)
-        || !path.is_file()
+    let in_workspace = ws_root.as_ref().is_some_and(|r| path.starts_with(r));
+    if !outside_allowed && !in_workspace && !path.starts_with(root) {
+        return Err("OUTSIDE_DIR:图片位于当前文档目录之外".into());
+    }
+    if !path.is_file()
         || !matches!(
             ext.as_str(),
             "jpg" | "jpeg" | "png" | "webp" | "gif" | "avif" | "svg"
@@ -381,13 +453,70 @@ async fn image_bytes(
             .is_some_and(|v| v.eq_ignore_ascii_case("svg"))
             || bytes.len() > 4 * 1024 * 1024
             || !text.contains("<svg")
-            || text.contains("<!DOCTYPE")
+            || text.to_ascii_lowercase().contains("<!doctype")
         {
             return Err("不支持该 SVG 文件".into());
         }
     } else {
         assets::format(&bytes)?;
     }
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+async fn remote_image_bytes(
+    window: WebviewWindow,
+    state: State<'_, Workspace>,
+    key: u64,
+    url: String,
+) -> Result<tauri::ipc::Response> {
+    let _ = lock(&state.books).editable_path(window.label(), key)?;
+    let parsed = validate_remote_image_url(&url)?;
+    let policy = reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 5 {
+            return attempt.error("重定向次数过多");
+        }
+        match validate_remote_image_url(attempt.url().as_str()) {
+            Ok(_) => attempt.follow(),
+            Err(err) => attempt.error(err),
+        }
+    });
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(12))
+        .redirect(policy)
+        .build()
+        .map_err(|e| e.to_string())?;
+    let mut response = client
+        .get(parsed.as_str())
+        .header(reqwest::header::USER_AGENT, "MarkPulse/0.2")
+        .send()
+        .await
+        .map_err(|e| format!("无法加载远程图片：{e}"))?;
+    if !response.status().is_success() {
+        return Err(format!("远程图片返回 HTTP {}", response.status()));
+    }
+    if response
+        .content_length()
+        .is_some_and(|len| len > 16 * 1024 * 1024)
+    {
+        return Err("远程图片超过 16 MiB。".into());
+    }
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let maybe_svg =
+        content_type.contains("image/svg") || parsed.path().to_ascii_lowercase().ends_with(".svg");
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        if bytes.len() + chunk.len() > 16 * 1024 * 1024 {
+            return Err("远程图片超过 16 MiB。".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    validate_image_payload(&bytes, maybe_svg)?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -415,6 +544,7 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         ("draft", "新建", "Cmd+N"),
         ("window", "新建窗口", "Cmd+Shift+N"),
         ("openFile", "打开…", "Cmd+O"),
+        ("openFolder", "打开文件夹…", "Cmd+Alt+O"),
         ("save", "保存", "Cmd+S"),
         ("saveAs", "另存为…", "Cmd+Shift+S"),
         ("close", "关闭标签", "Cmd+W"),
@@ -452,6 +582,7 @@ fn menu(app: &tauri::App) -> tauri::Result<()> {
         .text("read", "阅读")
         .text("edit", "编辑")
         .text("split", "双栏分屏")
+        .text("sidebar", "工作区侧栏")
         .text("outline", "文档大纲")
         .text("focusMode", "专注阅读")
         .separator()
@@ -552,6 +683,17 @@ fn main() {
             operations::reveal_file,
             operations::rename_file,
             open_files,
+            folder::pick_folder,
+            folder::open_folder_for_tab,
+            folder::close_folder,
+            folder::folder_children,
+            folder::folder_refresh,
+            folder::open_workspace_file,
+            folder::folder_create,
+            folder::folder_rename,
+            folder::folder_trash,
+            folder::reveal_path,
+            folder::search_workspace,
             draft,
             new_window,
             save,
@@ -560,6 +702,7 @@ fn main() {
             accept,
             finish_window,
             image_bytes,
+            remote_image_bytes,
             assets::insert_image,
             assets::paste_image,
             monitor::disk_change,
@@ -618,6 +761,7 @@ fn main() {
                     lock(&state.inbox).remove(name);
                     rollback(app, name);
                     lock(&state.books).remove_window(name);
+                    lock(&state.folders).remove(name);
                     lock(&state.images).retain(|(owner, _), _| owner != name);
                     lock(&state.closed).remove(name);
                     documents_changed(app);
@@ -708,5 +852,31 @@ mod tests {
         assert_eq!(result.len(), 9);
         assert_eq!(result[5], base.join(".env"));
         assert_eq!(result[0], base.join("中文 #1.md"));
+    }
+
+    #[test]
+    fn remote_image_validation_blocks_insecure_and_private_targets() {
+        assert!(validate_remote_image_url("https://example.com/a.png").is_ok());
+        for bad in [
+            "http://example.com/a.png",
+            "file:///etc/passwd",
+            "https://localhost/a.png",
+            "https://127.0.0.1/a.png",
+            "https://10.0.0.1/a.png",
+            "https://192.168.1.2/a.png",
+            "https://[::1]/a.png",
+            "https://foo.local/a.png",
+        ] {
+            assert!(
+                validate_remote_image_url(bad).is_err(),
+                "expected err for {bad}"
+            );
+        }
+        assert!(validate_image_payload(include_bytes!("../icons/32x32.png"), false).is_ok());
+        assert!(
+            validate_image_payload(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>", true).is_ok()
+        );
+        assert!(validate_image_payload(b"<!DOCTYPE svg><svg></svg>", true).is_err());
+        assert!(validate_image_payload(b"<html>not image</html>", true).is_err());
     }
 }

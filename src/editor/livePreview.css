@@ -1,0 +1,257 @@
+/* Live Preview mode: calm paper-like inline rendering inside CodeMirror 6. */
+.cm-editor.cm-live-preview .cm-gutters {
+  display: none;
+}
+.cm-editor.cm-live-preview .cm-scroller {
+  font-family: var(
+    --reading-font,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif
+  );
+  font-size: var(--size, 17px);
+  line-height: var(--leading, 1.76);
+  padding: 0 max(20px, (100% - var(--width, 760px) - 48px) / 2);
+}
+.cm-editor.cm-live-preview .cm-line {
+  padding: 0 18px;
+}
+.cm-editor.cm-live-preview .cm-activeLine {
+  background: color-mix(in srgb, var(--accent) 4%, transparent);
+  border-radius: 4px;
+}
+
+.cm-editor.cm-live-preview .cm-lp-h1,
+.cm-editor.cm-live-preview .cm-lp-h2,
+.cm-editor.cm-live-preview .cm-lp-h3,
+.cm-editor.cm-live-preview .cm-lp-h4,
+.cm-editor.cm-live-preview .cm-lp-h5,
+.cm-editor.cm-live-preview .cm-lp-h6 {
+  font-weight: 680;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+  color: var(--ink);
+  padding-top: 0.45em;
+  padding-bottom: 0.2em;
+}
+.cm-editor.cm-live-preview .cm-lp-h1 {
+  font-size: 1.9em;
+  padding-top: 0.65em;
+}
+.cm-editor.cm-live-preview .cm-lp-h2 {
+  font-size: 1.48em;
+}
+.cm-editor.cm-live-preview .cm-lp-h3 {
+  font-size: 1.22em;
+}
+.cm-editor.cm-live-preview .cm-lp-h4 {
+  font-size: 1.08em;
+}
+.cm-editor.cm-live-preview .cm-lp-strong {
+  font-weight: 680;
+}
+.cm-editor.cm-live-preview .cm-lp-em {
+  font-style: italic;
+}
+.cm-editor.cm-live-preview .cm-lp-strike {
+  text-decoration: line-through;
+  opacity: 0.72;
+}
+.cm-editor.cm-live-preview .cm-lp-code {
+  font-family: var(--mono);
+  font-size: 0.86em;
+  color: var(--code);
+  background: var(--soft);
+  border-radius: 4px;
+  padding: 0.08em 0.3em;
+}
+.cm-editor.cm-live-preview .cm-lp-link {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.cm-editor.cm-live-preview .cm-lp-quote {
+  border-left: 3px solid var(--accent);
+  background: var(--tint);
+  color: var(--muted);
+  padding-left: 16px;
+}
+.cm-editor.cm-live-preview .cm-lp-alert {
+  color: var(--ink);
+}
+.cm-editor.cm-live-preview .cm-lp-alert-note {
+  border-left-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+.cm-editor.cm-live-preview .cm-lp-alert-tip {
+  border-left-color: var(--success);
+  background: color-mix(in srgb, var(--success) 8%, transparent);
+}
+.cm-editor.cm-live-preview .cm-lp-alert-important {
+  border-left-color: var(--keyword);
+  background: color-mix(in srgb, var(--keyword) 8%, transparent);
+}
+.cm-editor.cm-live-preview .cm-lp-alert-warning {
+  border-left-color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 8%, transparent);
+}
+.cm-editor.cm-live-preview .cm-lp-alert-caution {
+  border-left-color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, transparent);
+}
+.cm-editor.cm-live-preview .cm-lp-codeblock {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  line-height: 1.55;
+  background: var(--soft);
+}
+.cm-editor.cm-live-preview .cm-lp-fence-meta {
+  color: var(--muted);
+  font-size: 0.8em;
+  opacity: 0.72;
+}
+.cm-lp-bullet {
+  display: inline-block;
+  width: 0.9em;
+  color: var(--muted);
+  text-align: center;
+  font-weight: 700;
+}
+.cm-lp-task {
+  width: 1em;
+  height: 1em;
+  vertical-align: -0.15em;
+  margin: 0 0.25em 0 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+.cm-lp-hr {
+  display: inline-block;
+  width: 100%;
+  height: 1px;
+  background: var(--edge);
+  vertical-align: middle;
+  margin: 0.6em 0;
+}
+.cm-lp-inline-math {
+  display: inline-flex;
+  align-items: center;
+  cursor: pointer;
+  padding: 0 2px;
+  border-radius: 4px;
+}
+.cm-lp-inline-math:hover {
+  background: var(--tint);
+}
+
+.cm-lp-block {
+  position: relative;
+  margin: 0.9em 18px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--paper);
+  overflow: hidden;
+  user-select: none;
+}
+.cm-lp-block-tools {
+  position: absolute;
+  top: 6px;
+  right: 8px;
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  z-index: 2;
+}
+.cm-lp-block:hover .cm-lp-block-tools,
+.cm-lp-block:focus-within .cm-lp-block-tools {
+  opacity: 1;
+}
+.cm-lp-block-tools button {
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 11.5px;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--edge);
+  box-shadow: 0 1px 4px #0001;
+}
+.cm-lp-block-tools button:hover {
+  color: var(--accent);
+  background: var(--tint);
+}
+.cm-lp-table-wrap {
+  overflow-x: auto;
+}
+.cm-lp-table-wrap table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92em;
+}
+.cm-lp-table-wrap th,
+.cm-lp-table-wrap td {
+  border-bottom: 1px solid var(--edge);
+  border-right: 1px solid var(--edge);
+  padding: 6px 10px;
+  min-width: 72px;
+  outline: none;
+  user-select: text;
+}
+.cm-lp-table-wrap th:last-child,
+.cm-lp-table-wrap td:last-child {
+  border-right: 0;
+}
+.cm-lp-table-wrap tbody tr:last-child td {
+  border-bottom: 0;
+}
+.cm-lp-table-wrap th {
+  background: var(--soft);
+  font-weight: 600;
+}
+.cm-lp-table-wrap td:focus,
+.cm-lp-table-wrap th:focus {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  background: var(--tint);
+}
+.cm-lp-image {
+  padding: 12px;
+  text-align: center;
+  background: var(--soft);
+}
+.cm-lp-image img {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  margin: 0 auto;
+  border-radius: 6px;
+}
+.cm-lp-image figcaption {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.cm-lp-math-block {
+  padding: 18px 16px;
+  text-align: center;
+  overflow-x: auto;
+  cursor: pointer;
+}
+.cm-lp-mermaid {
+  padding: 14px;
+  text-align: center;
+  background: var(--paper);
+  overflow-x: auto;
+}
+.cm-lp-mermaid img {
+  max-width: 100%;
+  height: auto;
+}
+.cm-lp-placeholder {
+  font-size: 12.5px;
+  color: var(--muted);
+  padding: 12px;
+}

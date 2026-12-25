@@ -88,8 +88,8 @@ window.addEventListener("DOMContentLoaded", async () => {
       );
     }
     await click('[aria-label="大纲"]');
-    await click("aside .section:nth-child(2)");
-    expect(document.querySelectorAll("aside > button").length === 4, "Diagram index");
+    await click('aside .sidebar-tabs button[role="tab"]:nth-child(3)');
+    expect(document.querySelectorAll("aside .outline-list button.toc-item").length === 4, "Diagram index");
     await click('[aria-label="关闭大纲"]');
     const reader = get(".reader");
     reader.scrollTop = reader.scrollHeight;

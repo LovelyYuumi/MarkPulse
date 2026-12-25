@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { ArrowUp, ArrowDown, X, CaseSensitive, History, Replace } from "lucide-svelte";
-  import { matches, visibleText, type Match } from "../commands/find";
+  import {
+    ArrowUp,
+    ArrowDown,
+    X,
+    CaseSensitive,
+    WholeWord,
+    Regex,
+    History,
+    Replace,
+  } from "lucide-svelte";
+  import { findMatches, visibleText, type Match } from "../commands/find";
   import { highlightReader, previewIndex } from "../reader/findHighlights";
   import { sourceAnchor } from "../documents/navigation";
   import type { Tab } from "../documents/tab.svelte";
@@ -19,7 +28,8 @@
     previous: string;
   } = $props();
   let replacement = $state(""),
-    index = $state(-1);
+    index = $state(-1),
+    regexError = $state("");
   let input: HTMLInputElement;
   let hits = $state.raw<Match[]>([]);
   let reader: HTMLElement | null = null;
@@ -37,6 +47,7 @@
   let confirmed = false;
   let changed = false;
   let mounted = false;
+  let pendingScanFrame = 0;
   function capture() {
     const scroller = tab.view?.scrollDOM ?? document.querySelector<HTMLElement>(".reader");
     const selection = tab.view?.state.selection.main;
@@ -79,19 +90,39 @@
     if (rect.left < box.left || rect.right > box.right)
       horizontal.scrollLeft += rect.left - box.left - (horizontal.clientWidth - rect.width) / 2;
   }
+  function scheduleScan() {
+    if (pendingScanFrame || !mounted) return;
+    pendingScanFrame = requestAnimationFrame(() => {
+      pendingScanFrame = 0;
+      scan();
+    });
+  }
   function scan(move = false) {
     if (!mounted) return;
+    if (pendingScanFrame) {
+      cancelAnimationFrame(pendingScanFrame);
+      pendingScanFrame = 0;
+    }
     paint?.destroy();
     paint = undefined;
     pairs = undefined;
+    regexError = "";
     const next = document.querySelector<HTMLElement>(".reader");
     if (reader !== next) {
       reader = next;
       content = undefined;
     }
+    const opts = { wholeWord: tab.wholeWord, regex: tab.regex };
     if (reader && tab.query) content ??= visibleText(reader);
-    const rendered = content ? matches(content.text, tab.query, tab.sensitive) : [];
-    hits = tab.view ? matches(tab.text, tab.query, tab.sensitive) : rendered;
+    const renderedResult = content
+      ? findMatches(content.text, tab.query, tab.sensitive, opts)
+      : { hits: [] as Match[] };
+    const sourceResult = tab.view
+      ? findMatches(tab.text, tab.query, tab.sensitive, opts)
+      : renderedResult;
+    const rendered = renderedResult.hits;
+    hits = sourceResult.hits;
+    regexError = sourceResult.error ?? renderedResult.error ?? "";
     if (reader && content && rendered.length) {
       paint = highlightReader(reader, content, rendered);
       if (tab.view) pairs = previewIndex(content, rendered, hits, tab.view.state.doc);
@@ -165,15 +196,10 @@
     };
     document.addEventListener("pointerdown", clicked);
     // Async syntax highlighting and split previews replace text nodes after input.
-    let frame = 0;
     const observer = new MutationObserver((records) => {
       if (records.some(({ target }) => target === container)) observeReader();
       content = undefined;
-      if (!frame && tab.query)
-        frame = requestAnimationFrame(() => {
-          frame = 0;
-          scan();
-        });
+      if (tab.query) scheduleScan();
     });
     const container = document.querySelector(".document");
     function observeReader() {
@@ -194,7 +220,7 @@
       mounted = false;
       document.removeEventListener("pointerdown", clicked);
       observer.disconnect();
-      cancelAnimationFrame(frame);
+      cancelAnimationFrame(pendingScanFrame);
       paint?.destroy();
       tab.markMatches?.([], -1, false);
     };
@@ -205,7 +231,7 @@
     tick().then(() => {
       if (!mounted || text !== tab.text || view !== tab.view) return;
       if (view && start?.scroller !== view.scrollDOM) capture();
-      scan();
+      scheduleScan();
     });
   });
   function keydown(e: KeyboardEvent) {
@@ -224,7 +250,7 @@
 <div class="findbar">
   <input
     bind:this={input}
-    placeholder="查找"
+    placeholder={tab.regex ? "查找（正则）" : "查找"}
     aria-label="查找"
     value={tab.query}
     oninput={update}
@@ -249,8 +275,27 @@
       scan(true);
     }}><CaseSensitive size={16} /></button
   >
-  <small aria-live="polite"
-    >{#if tab.query && !hits.length}无结果{:else if index < 0 && hits.length}请先选择源码匹配项（共 {hits.length}
+  <button
+    aria-label="全词匹配"
+    data-tip="全词匹配"
+    aria-pressed={tab.wholeWord}
+    onclick={() => {
+      tab.wholeWord = !tab.wholeWord;
+      scan(true);
+    }}><WholeWord size={16} /></button
+  >
+  <button
+    aria-label="正则表达式"
+    data-tip="正则表达式"
+    aria-pressed={tab.regex}
+    onclick={() => {
+      tab.regex = !tab.regex;
+      scan(true);
+    }}><Regex size={16} /></button
+  >
+  <small aria-live="polite" class:find-error={!!regexError}
+    >{#if regexError}{regexError}{:else if tab.query && !hits.length}无结果{:else if index < 0 && hits.length}请先选择源码匹配项（共
+      {hits.length}
       处）{:else}{index + 1} / {hits.length}{/if}</small
   >
   <button
@@ -309,6 +354,10 @@
     font-variant-numeric: tabular-nums;
     min-width: 44px;
     text-align: center;
+  }
+  small.find-error {
+    color: var(--danger);
+    font-weight: 550;
   }
   button {
     padding: 6px;

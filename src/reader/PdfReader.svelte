@@ -8,7 +8,15 @@
     type PDFDocumentProxy,
     type PDFPageProxy,
   } from "pdfjs-dist/legacy/build/pdf.mjs";
-  import { ChevronUp, ChevronDown, X, Search, FileWarning } from "lucide-svelte";
+  import {
+    ChevronUp,
+    ChevronDown,
+    X,
+    Search,
+    FileWarning,
+    CaseSensitive,
+    History,
+  } from "lucide-svelte";
   import type { Tab } from "../documents/tab.svelte";
   import type { Match } from "../commands/find";
   import { pdfMatches } from "./pdfSearch";
@@ -16,7 +24,7 @@
   import { highlightPage, observePages } from "./pdfSurface";
   import "./pdf.css";
 
-  let { tab }: { tab: Tab } = $props();
+  let { tab, previous = "" }: { tab: Tab; previous?: string } = $props();
   type Size = { width: number; height: number };
   type Hit = Match & { page: number };
   let pdf = $state.raw<PDFDocumentProxy>();
@@ -193,6 +201,7 @@
   });
 
   const byPage = new SvelteMap<number, Hit[]>();
+  const pageTextCache = new SvelteMap<number, string>();
   let pendingHit: Hit | undefined;
   function markPage(page: number) {
     const sheet = pageNode(page);
@@ -219,6 +228,7 @@
   $effect(() => {
     const doc = pdf,
       term = query.trim(),
+      sensitive = tab.sensitive,
       open = tab.pdfFind;
     results = [];
     pendingHit = undefined;
@@ -233,12 +243,16 @@
       const hits: Hit[] = [];
       try {
         for (let i = 1; i <= doc.numPages; i++) {
-          const page = await doc.getPage(i);
-          if (cancelled) return;
-          const content = await page.getTextContent();
-          if (cancelled) return;
-          const text = content.items.map((item) => ("str" in item ? item.str : "")).join("");
-          for (const m of pdfMatches(text, term)) {
+          let text = pageTextCache.get(i);
+          if (text === undefined) {
+            const page = await doc.getPage(i);
+            if (cancelled) return;
+            const content = await page.getTextContent();
+            if (cancelled) return;
+            text = content.items.map((item) => ("str" in item ? item.str : "")).join("");
+            pageTextCache.set(i, text);
+          }
+          for (const m of pdfMatches(text, term, sensitive)) {
             hits.push({ ...m, page: i });
             if (hits.length >= 10000) break;
           }
@@ -423,6 +437,7 @@
       tab.pdfCancel = undefined;
       tab.pdfFindFocus = undefined;
       tab.pdfCount = 0;
+      pageTextCache.clear();
       resize.disconnect();
       disconnect();
       cancelAnimationFrame(frame);
@@ -551,6 +566,30 @@
           if (e.key === "Enter" && !e.isComposing) navigate(e.shiftKey ? -1 : 1);
         }}
       />
+      {#if previous && previous !== tab.query}<button
+          class="icon"
+          aria-label="复用上次查找"
+          data-tip="复用上次查找"
+          onclick={() => {
+            tab.query = previous;
+            preview = true;
+            confirmed = false;
+            tab.matchIndex = 0;
+            input?.focus();
+          }}><History size={14} /></button
+        >{/if}
+      <button
+        class="icon"
+        aria-label="区分大小写"
+        data-tip="区分大小写"
+        aria-pressed={tab.sensitive}
+        onclick={() => {
+          tab.sensitive = !tab.sensitive;
+          preview = true;
+          confirmed = false;
+          tab.matchIndex = 0;
+        }}><CaseSensitive size={15} /></button
+      >
       <span aria-live="polite"
         >{searching
           ? "查找中"

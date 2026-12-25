@@ -91,8 +91,10 @@
 [data-effect="crt"] .atmosphere {
   background: repeating-linear-gradient(#58ee8625 0 1px, transparent 1px 4px);
 }
+[data-theme="crt"] .paper {
+  font-family: var(--reading-font, var(--mono));
+}
 [data-effect="crt"] .paper {
-  font-family: var(--mono);
   text-shadow: 0 0 6px #92ff9059;
 }
 [data-effect="crt"] .paper h1::after {

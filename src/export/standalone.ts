@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { documentFormat } from "../documents/format";
+import { uniqueSlug } from "../documents/navigation";
 import { render } from "../reader/render";
 import { rows } from "../reader/csv";
 import { themeById, type ChartStyle, type Theme } from "../themes/catalog";
@@ -157,9 +158,10 @@ export async function standalone(snapshot: Snapshot) {
       .querySelectorAll("button,pre[hidden],span[data-source-line]:empty")
       .forEach((n) => n.remove());
     const sections = new Map<string, string>();
+    const seen = new Map<string, number>();
     root.querySelectorAll("h1,h2,h3,h4,h5,h6").forEach((node, i) => {
       node.id = "section-" + i;
-      const slug = "#" + encodeURI(node.textContent?.toLowerCase().replace(/\s+/g, "-") ?? "");
+      const slug = "#" + encodeURI(uniqueSlug(node.textContent ?? "", seen));
       if (!sections.has(slug)) sections.set(slug, "#" + node.id);
     });
     root.querySelectorAll("a[href]").forEach((link) => {
@@ -170,7 +172,7 @@ export async function standalone(snapshot: Snapshot) {
     const { theme, font, name } = snapshot;
     const title = document.createElement("title");
     title.textContent = name;
-    const tokens = `:root{color-scheme:${theme.dark ? "dark" : "light"};--ink:${theme.ink};--paper:${theme.paper};--accent:${theme.accent};--size:${font}px;--code:${theme.dark ? "#ffaabc" : "#994355"};--keyword:${theme.dark ? "#d5aaff" : "#7840a8"};--string:${theme.dark ? "#81deba" : "#14644d"}}`;
+    const tokens = `:root{color-scheme:${theme.dark ? "dark" : "light"};--ink:${theme.ink};--paper:${theme.paper};--accent:${theme.accent};--size:${font}px;--code:${theme.code};--keyword:${theme.keyword};--string:${theme.string};--danger:${theme.danger};--warning:${theme.warning};--success:${theme.success}}`;
     const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action 'none'">${title.outerHTML}<style>${tokens}${typography}${math}${print}</style></head><body><article class="paper">${root.innerHTML}</article></body></html>`;
     return { html, warnings: issues.length, issues: issues.slice(0, 6).join("\n") };
   } finally {

@@ -108,11 +108,26 @@ pub struct FileInfo {
     digest: [u8; 32],
     #[serde(skip)]
     separators: Vec<bool>,
+    #[serde(skip)]
+    pub len: u64,
+    #[serde(skip)]
+    pub modified: Option<std::time::SystemTime>,
 }
 
 impl FileInfo {
     pub fn version(&self) -> String {
         self.digest.iter().map(|b| format!("{b:02x}")).collect()
+    }
+    pub fn stamp(&self) -> Option<(u64, std::time::SystemTime)> {
+        Some((self.len, self.modified?))
+    }
+    pub fn refresh_stamp(&mut self) {
+        if let Ok(meta) = fs::metadata(&self.path) {
+            self.len = meta.len();
+            self.modified = meta.modified().ok();
+        } else {
+            self.modified = None;
+        }
     }
     fn decode(path: PathBuf, bytes: &[u8]) -> Result<Self> {
         let raw = utf8_text(bytes)?;
@@ -131,13 +146,17 @@ impl FileInfo {
             crlf,
             separators,
             digest: Sha256::digest(bytes).into(),
+            len: bytes.len() as u64,
+            modified: None,
         })
     }
 
     pub fn read(path: PathBuf) -> Result<Self> {
         let path = canonical(&path)?;
         let bytes = fs::read(&path).map_err(|e| e.to_string())?;
-        Self::decode(path, &bytes)
+        let mut info = Self::decode(path, &bytes)?;
+        info.refresh_stamp();
+        Ok(info)
     }
 
     // Keep the unchanged prefix and suffix, including their original line separators.
@@ -257,6 +276,8 @@ impl Target {
             temp.persist_noclobber(&path)
         }
         .map_err(|e| e.error.to_string())?;
+        let mut next = next;
+        next.refresh_stamp();
         Ok(next)
     }
 }

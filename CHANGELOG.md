@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 · 2026-12-25
+
+- **Foundation overhaul**: semantic theme tokens across all 10 themes (distinct syntax, alert and find colors, Retro CRT phosphor palette, Deep Space Note/Important separation), font-family selection, incremental block-level DOM patching, GitHub Alerts (5 types), collapsible YAML Frontmatter cards, interactive task checkboxes in Read mode, CSV virtualization (`> 400` rows), large JSON fast mode (`> 512 KB`), read-only code line-number gutter outside `.literal`, whole-word/regex search with invalid-pattern guard, visual conflict diff dialog, and an HTTPS-only SSRF-guarded remote image proxy (blocked by default with a per-document privacy banner).
+- **Lightweight folder workspace**: open any folder without a vault via a unified resizable sidebar (`Files / Outline / Charts / Search`), lazy directory loading, create/rename/move-to-trash (`NSFileManager` on macOS, `SHFileOperationW` on Windows), multi-threaded Rust full-text search with async jump-to-line handling, and workspace-scoped auto-authorization for parent-relative images and links.
+- **Hybrid Live Preview**: CodeMirror 6 inline Live Preview mode (`⌘E` default on Markdown while double-click continues to open Read mode) with styled headings, reveal-on-caret inline syntax, interactive GFM `TableWidget` cell editing and row/column mutations, task checkboxes, `BlockImageWidget`, `InlineMathWidget` / `MathBlockWidget` (ignoring fenced code blocks), and `MermaidBlockWidget`, alongside raw Source and Split modes.
+- **Verification**: native macOS `WKWebView` smoke & acceptance checks (`find_smoke`, `diagram_smoke`, `diagram_perf`, `pdf_smoke`, and 20-check end-to-end suite), 119 frontend tests, and 33 Rust unit tests.
+
 ## 0.1.6 · 2026-12-15
 
 - Highlight the current match and other results independently of input focus in reading, source, split and text-based PDF views.

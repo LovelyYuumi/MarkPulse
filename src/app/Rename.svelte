@@ -109,7 +109,7 @@
     overflow-wrap: anywhere;
   }
   .error {
-    color: var(--code);
+    color: var(--danger);
   }
   footer {
     display: flex;

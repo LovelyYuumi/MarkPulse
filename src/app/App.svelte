@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { SvelteMap } from "svelte/reactivity";
   import { invoke } from "@tauri-apps/api/core";
   import {
     Plus,
@@ -24,6 +25,9 @@
     AlertCircle,
     Maximize2,
     Minimize2,
+    PanelLeft,
+    FolderTree,
+    Sparkles,
   } from "lucide-svelte";
   import { mac, win, mod, subscribe, confirmClose, type Mail } from "../bridge/native";
   import Updates from "./Updates.svelte";
@@ -46,7 +50,10 @@
   import PdfTools from "./PdfTools.svelte";
   import { pdfZoom } from "../reader/pdf";
   import Rename from "./Rename.svelte";
-  import Document from "./Document.svelte";
+  import ConflictDiff from "./ConflictDiff.svelte";
+  import Sidebar from "./Sidebar.svelte";
+  import Document, { type OutlineSnapshot } from "./Document.svelte";
+  import type { FolderSnapshot, SidebarTab } from "../documents/folder";
   import Panel from "./Panel.svelte";
   import FindBar from "./FindBar.svelte";
   import { applyExternal, inspectDisk } from "../documents/external";
@@ -58,6 +65,7 @@
     themeById,
     currentTheme,
     defaults,
+    readingFontStack,
     type Preferences,
   } from "../themes/catalog";
   import mark from "../../src-tauri/mark.svg";
@@ -67,7 +75,21 @@
   let active = $derived(tabs.find((t) => t.id === current));
   let notice = $state("");
   let menu = $state<{ x: number; y: number; tab?: Tab; pdf?: boolean }>();
+  let menuEl = $state<HTMLElement>();
+  let diffTab = $state<Tab>();
   let closing = $state(false);
+  let sidebarOpen = $state(false);
+  let sidebarTab = $state<SidebarTab>("files");
+  let folder = $state.raw<FolderSnapshot | null>(null);
+  let folderRefreshToken = $state(0);
+  let docRef = $state<Document>();
+  const pendingSearchJump = new SvelteMap<string, { line: number; query: string }>();
+  let outlineSnap = $state<OutlineSnapshot>({
+    toc: [],
+    charts: [],
+    activeHeading: 0,
+    stats: { words: 0, chars: 0, lines: 0, minutes: 0 },
+  });
   let updateLock: number | undefined;
   let changesInFlight = 0;
   function unlockUpdate(token: number) {
@@ -160,6 +182,19 @@
       alias: "tab " + t.path,
       keys: "",
     })),
+    ...(folder
+      ? folder.files
+          .filter(
+            (f) =>
+              !tabs.some((t) => t.path === f.path) && !otherFiles.some((o) => o.path === f.path),
+          )
+          .map((f) => ({
+            id: "ws-" + f.path,
+            title: f.name,
+            alias: "file 文件 工作区 " + f.relative,
+            keys: "",
+          }))
+      : []),
   ]);
   async function refreshFiles() {
     const next = await invoke<OpenFile[]>("documents");
@@ -211,7 +246,12 @@
         if (t === tab || t.pinned !== tab.pinned) return false;
         const r = document.getElementById("tab-" + t.id)?.getBoundingClientRect();
         if (!r) return false;
-        return event.clientX >= r.left && event.clientX <= r.right;
+        const fromIdx = tabs.indexOf(tab);
+        const toIdx = tabs.indexOf(t);
+        const mid = r.left + r.width / 2;
+        return fromIdx < toIdx
+          ? event.clientX > mid && event.clientX <= r.right
+          : event.clientX < mid && event.clientX >= r.left;
       });
       if (!other) return;
       const to = tabs.indexOf(other);
@@ -335,6 +375,7 @@
                 "draft",
                 "window",
                 "openFile",
+                "openFolder",
                 "recent",
                 "reopen",
                 "palette",
@@ -346,6 +387,7 @@
                 "draft",
                 "window",
                 "openFile",
+                "openFolder",
                 "recent",
                 "reopen",
                 "save",
@@ -426,6 +468,7 @@
     if (action === "split") return !!active?.canSplit;
     if (action === "paper")
       return target?.format.kind === "markdown" && !target.editing && !target.split;
+    if (action === "live") return target?.format.kind === "markdown" && !target.isPdf;
     if (action === "outline" || action === "charts") return target?.format.kind === "markdown";
     if (action === "format") return target?.format.kind === "json";
     if (action.startsWith("tab-")) return !!tabs[Number(action.slice(4))];
@@ -451,6 +494,10 @@
     style.setProperty("--width", prefs.width + "px");
     style.setProperty("--leading", String(prefs.leading));
     style.setProperty("--paragraph", prefs.paragraph + "em");
+    style.setProperty(
+      "--reading-font",
+      readingFontStack(prefs.fontFamily, prefs.customFont, shown.id),
+    );
   });
   $effect(() => {
     if (!active || (active.editing && !active.split)) focusMode = false;
@@ -675,7 +722,7 @@
     }
   }
 
-  function setMode(tab: Tab, mode: "split" | "edit" | "read") {
+  function setMode(tab: Tab, mode: "split" | "edit" | "live" | "read") {
     if (tab.moving || tab.view?.composing) return;
     const reader = document.querySelector<HTMLElement>(".reader");
     if (!tab.view && reader && mode !== "read") {
@@ -692,13 +739,30 @@
       tab.pendingCursor =
         target ?? (visible || !tab.canSplit ? undefined : { from: -1, to: -1, line });
       if (!find || mode === "split") tab.seek = undefined;
-    } else if (tab.view && mode !== "edit" && tab.canSplit) tab.pendingLine = sourceLine(tab.view);
+    } else if (tab.view && mode !== "edit" && mode !== "live" && tab.canSplit)
+      tab.pendingLine = sourceLine(tab.view);
     find = null;
     if (mode === "split") {
-      if (tab.canSplit) tab.split = !tab.split;
+      if (tab.canSplit) {
+        if (!tab.split) {
+          tab.beforeSplitEditing = tab.editing;
+          tab.split = true;
+        } else {
+          tab.split = false;
+          tab.editing = tab.beforeSplitEditing ?? false;
+        }
+      }
+    } else if (mode === "live") {
+      tab.split = false;
+      tab.editing = true;
+      tab.live = true;
+    } else if (mode === "edit") {
+      tab.split = false;
+      tab.editing = true;
+      tab.live = false;
     } else {
       tab.split = false;
-      tab.editing = mode === "edit";
+      tab.editing = false;
     }
     tick().then(() => {
       if (!find) focusContent();
@@ -830,6 +894,10 @@
       return;
     }
     try {
+      if (action.startsWith("ws-")) {
+        await invoke("open_workspace_file", { path: action.slice(3) });
+        return;
+      }
       if (action.startsWith("remote-")) {
         await invoke("focus_document", { key: Number(action.slice(7)) });
         return;
@@ -882,8 +950,44 @@
         case "openFile":
           await invoke("open_files");
           break;
+        case "openFolder": {
+          const snap = await invoke<FolderSnapshot | null>("pick_folder");
+          if (snap) {
+            folder = snap;
+            folderRefreshToken++;
+            sidebarOpen = true;
+            sidebarTab = "files";
+          }
+          break;
+        }
+        case "revealFolder":
+          if (tab?.path) {
+            const snap = await invoke<FolderSnapshot>("open_folder_for_tab", { key: tab.id });
+            folder = snap;
+            folderRefreshToken++;
+            sidebarOpen = true;
+            sidebarTab = "files";
+          }
+          break;
+        case "sidebar":
+          sidebarOpen = !sidebarOpen;
+          break;
+        case "searchWorkspace":
+          sidebarOpen = true;
+          sidebarTab = "search";
+          break;
         case "toggle":
-          if (tab) setMode(tab, (tab.split ? tab.view?.hasFocus : tab.editing) ? "read" : "edit");
+          if (tab) {
+            const leaveEdit = tab.split ? !!tab.view?.hasFocus : tab.editing;
+            if (leaveEdit) setMode(tab, "read");
+            else setMode(tab, tab.format.kind === "markdown" ? "live" : "edit");
+          }
+          break;
+        case "live":
+          if (tab && tab.format.kind === "markdown" && !tab.isPdf) {
+            if (!tab.editing || tab.split) setMode(tab, "live");
+            else setMode(tab, tab.live ? "edit" : "live");
+          }
           break;
         case "split":
           if (tab) setMode(tab, "split");
@@ -931,10 +1035,17 @@
           if (tab) {
             tab.outline = true;
             tab.chartIndex = true;
+            sidebarOpen = true;
+            sidebarTab = "charts";
           }
           break;
         case "outline":
-          if (tab) tab.outline = !tab.outline;
+          if (tab) {
+            const next = !(sidebarOpen && (sidebarTab === "outline" || sidebarTab === "charts"));
+            tab.outline = next;
+            sidebarOpen = next;
+            if (next) sidebarTab = tab.chartIndex ? "charts" : "outline";
+          }
           break;
         case "format":
           if (tab) await formatJson(tab);
@@ -1001,16 +1112,23 @@
     switch (msg.type) {
       case "drop": {
         const tab = active;
-        const view = tab?.view;
+        if (!tab || tab.format.kind !== "markdown") {
+          report("请先打开 Markdown 文档再拖入图片。");
+          break;
+        }
+        let view = tab.view;
         const x = msg.x / devicePixelRatio,
           y = msg.y / devicePixelRatio;
-        if (
-          !tab ||
-          !view ||
-          tab.format.kind !== "markdown" ||
-          !view.dom.contains(document.elementFromPoint(x, y))
-        ) {
-          report("请把图片拖到 Markdown 源码区。");
+        if (!view || !view.dom.contains(document.elementFromPoint(x, y))) {
+          setMode(tab, "edit");
+          await tick();
+          await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+          view = tab.view;
+          if (!view) {
+            report("请把图片拖到 Markdown 源码区。");
+            break;
+          }
+          await insert(tab, msg.ids, view.state.selection.main.from);
           break;
         }
         await insert(tab, msg.ids, view.posAtCoords({ x, y }) ?? view.state.selection.main.from);
@@ -1021,10 +1139,20 @@
         const tab =
           msg.type === "open" ? new Tab(msg.id, msg.file) : tabs.find((t) => t.id === msg.id);
         if (!tab) break;
+        const jumpTarget = tab.path ? pendingSearchJump.get(tab.path) : undefined;
+        if (jumpTarget && tab.path) {
+          pendingSearchJump.delete(tab.path);
+          tab.query = jumpTarget.query;
+          tab.pendingLine = jumpTarget.line;
+        }
         if (msg.type === "open") {
           restore(tab, msg.position);
+          if (jumpTarget) tab.pendingLine = jumpTarget.line;
           add(tab);
-        } else select(tab.id);
+        } else {
+          select(tab.id);
+          if (jumpTarget) tick().then(() => docRef?.jumpToLine(jumpTarget.line));
+        }
         if (msg.from != null && msg.from !== tab.id) back = [...back.slice(-29), msg.from];
         if (msg.anchor) {
           if (tab.isPdf) {
@@ -1105,6 +1233,14 @@
       return;
     }
     const cmd = resolveKey(bindings, event, mac);
+    // While editing Markdown, Mod+K belongs to CodeMirror's insert-link command.
+    if (
+      cmd === "palette" &&
+      event.code === "KeyK" &&
+      active?.view?.hasFocus &&
+      active.format.kind === "markdown"
+    )
+      return;
     if (
       active?.isPdf &&
       !cmd &&
@@ -1183,6 +1319,35 @@
       y: tab ? Math.max(6, Math.min(innerHeight - 368, event.clientY)) : 44,
       tab,
     };
+    tick().then(() => menuEl?.focus({ preventScroll: true }));
+  }
+  function menuKeydown(event: KeyboardEvent) {
+    if (!menuEl) return;
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+    const buttons = Array.from(
+      menuEl.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not(:disabled)'),
+    );
+    if (!buttons.length) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const currentIdx = buttons.indexOf(document.activeElement as HTMLButtonElement);
+    const nextIdx =
+      event.key === "Home"
+        ? 0
+        : event.key === "End"
+          ? buttons.length - 1
+          : event.key === "ArrowDown"
+            ? (currentIdx + 1) % buttons.length
+            : (currentIdx - 1 + buttons.length) % buttons.length;
+    buttons[nextIdx].focus();
+  }
+  function scrollTabs(event: WheelEvent) {
+    const strip = event.currentTarget as HTMLElement;
+    if (strip.scrollWidth <= strip.clientWidth) return;
+    if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+      strip.scrollLeft += event.deltaY;
+      event.preventDefault();
+    }
   }
   $effect(() => {
     const tab = active;
@@ -1206,6 +1371,17 @@
       listen("system-history-error", () => report("系统最近文件菜单更新失败。应用内历史仍可用。")),
       listen("history-error", () => report("无法写入最近记录，请检查配置目录权限。")),
       listen("documents-changed", () => refreshFiles().catch(report)),
+      listen("folder-changed", () => {
+        if (!folder) return;
+        invoke<FolderSnapshot>("folder_refresh")
+          .then((snap) => {
+            if (snap) {
+              folder = snap;
+              folderRefreshToken++;
+            }
+          })
+          .catch(() => {});
+      }),
       subscribe(receive, report),
       listen<number>("disk-change", (e) => {
         const tab = tabs.find((t) => t.id === e.payload);
@@ -1278,7 +1454,15 @@
       aria-label="返回上篇"
       onclick={() => run("back")}><ArrowLeft size={16} /></button
     >{/if}
-  <div class="tabs" data-tauri-drag-region>
+  <button
+    class="icon"
+    data-command="sidebar"
+    aria-label="左侧边栏"
+    aria-pressed={sidebarOpen}
+    data-tip={sidebarOpen ? "隐藏侧栏" : "显示侧栏"}
+    onclick={() => run("sidebar")}><PanelLeft size={16} /></button
+  >
+  <div class="tabs" data-tauri-drag-region onwheel={scrollTabs}>
     {#each tabs as tab (tab.id)}
       <div
         class="tab"
@@ -1365,7 +1549,7 @@
         data-tip="文档大纲"
         data-command="outline"
         aria-label="大纲"
-        aria-pressed={active.outline}
+        aria-pressed={sidebarOpen && (sidebarTab === "outline" || sidebarTab === "charts")}
         onclick={() => run("outline")}><ListTree size={17} /></button
       >
     {/if}
@@ -1379,14 +1563,29 @@
         onclick={() => active && setMode(active, "read")}
         ><BookOpen size={16} /><span>阅读</span></button
       >
+      {#if active.format.kind === "markdown"}
+        <button
+          class:chosen={active.editing && active.live && !active.split}
+          aria-pressed={active.editing && active.live && !active.split}
+          data-tip="实时编辑（所见即所得）"
+          data-command="live"
+          aria-label="实时编辑"
+          onclick={() => active && setMode(active, "live")}
+          ><Sparkles size={15} /><span>实时</span></button
+        >
+      {/if}
       <button
-        class:chosen={active.editing && !active.split}
-        aria-pressed={active.editing && !active.split}
+        class:chosen={active.editing &&
+          (!active.live || active.format.kind !== "markdown") &&
+          !active.split}
+        aria-pressed={active.editing &&
+          (!active.live || active.format.kind !== "markdown") &&
+          !active.split}
         data-tip={active.format.kind === "markdown" ? "编辑 Markdown 源码" : "编辑源码"}
         data-command="toggle"
         aria-label="源码"
         onclick={() => active && setMode(active, "edit")}
-        ><CodeXml size={17} /><span>编辑</span></button
+        ><CodeXml size={17} /><span>源码</span></button
       >
       {#if active.canSplit}<button
           class:chosen={active.split}
@@ -1436,71 +1635,151 @@
   {/if}
 </header>
 <main class:immersed={focusMode} inert={closing || active?.moving}>
-  {#if active}
-    {#key active.id}
-      {#if active.conflict && !active.conflict.quiet}
-        <div class="conflict" role="status">
-          <span
-            >{active.conflict.missing
-              ? "磁盘文件已移除，当前内容已保留。"
-              : "磁盘文件有新版本，本地修改尚未保存。"}</span
-          >
-          <button
-            onclick={() => {
-              if (active?.conflict) active.conflict = { ...active.conflict, quiet: true };
-            }}>保留本地</button
-          >
-          {#if !active.conflict.missing}<button
-              onclick={() => active && applyExternal(active).catch(report)}>重新加载</button
-            >{/if}
-          <button onclick={() => run("saveAs")}>另存为</button>
+  <div class="shell-body">
+    {#if sidebarOpen}
+      <Sidebar
+        activeTab={sidebarTab}
+        onTabChange={(next) => {
+          sidebarTab = next;
+          if (active && (next === "outline" || next === "charts")) {
+            active.outline = true;
+            active.chartIndex = next === "charts";
+          }
+        }}
+        workspace={folder}
+        activePath={active?.path ?? null}
+        hasSavedDoc={!!active?.path && !active?.moving}
+        onPickFolder={() => void run("openFolder")}
+        onOpenCurrentDir={() => void run("revealFolder")}
+        onCloseFolder={() => {
+          invoke("close_folder").catch(() => {});
+          folder = null;
+        }}
+        onRefreshFolder={() => {
+          invoke<FolderSnapshot>("folder_refresh")
+            .then((snap) => {
+              folder = snap;
+              folderRefreshToken++;
+            })
+            .catch(report);
+        }}
+        onOpenFile={(path) => {
+          invoke("open_workspace_file", { path }).catch(report);
+        }}
+        onOpenSearchHit={(path, line, query) => {
+          const existing = tabs.find((t) => t.path === path);
+          if (existing) {
+            existing.query = query;
+            existing.pendingLine = line;
+            select(existing.id);
+            tick().then(() => docRef?.jumpToLine(line));
+            return;
+          }
+          pendingSearchJump.set(path, { line, query });
+          invoke("open_workspace_file", { path }).catch((err) => {
+            pendingSearchJump.delete(path);
+            report(err);
+          });
+        }}
+        onClose={() => {
+          sidebarOpen = false;
+          if (active) active.outline = false;
+        }}
+        {report}
+        isMarkdown={active?.format.kind === "markdown"}
+        toc={outlineSnap.toc}
+        charts={outlineSnap.charts}
+        activeHeading={outlineSnap.activeHeading}
+        stats={outlineSnap.stats}
+        onJumpLine={(line) => docRef?.jumpToLine(line)}
+        onOutlineScrollPause={() => docRef?.pauseOutlineFollow()}
+        refreshToken={folderRefreshToken}
+      />
+    {/if}
+    <div class="main-pane">
+      {#if active}
+        {#key active.id}
+          {#if active.conflict && !active.conflict.quiet}
+            <div class="conflict" role="status">
+              <span
+                >{active.conflict.missing
+                  ? "磁盘文件已移除，当前内容已保留。"
+                  : "磁盘文件有新版本，本地修改尚未保存。"}</span
+              >
+              <button
+                onclick={() => {
+                  if (active?.conflict) active.conflict = { ...active.conflict, quiet: true };
+                }}>保留本地</button
+              >
+              {#if !active.conflict.missing && active.conflict.text != null}<button
+                  onclick={() => {
+                    diffTab = active;
+                  }}>查看差异</button
+                >{/if}
+              {#if !active.conflict.missing}<button
+                  onclick={() => active && applyExternal(active).catch(report)}>重新加载</button
+                >{/if}
+              <button onclick={() => run("saveAs")}>另存为</button>
+            </div>
+          {/if}
+          {#if find}<FindBar
+              bind:this={bar}
+              previous={lastSearch}
+              showReplace={() => run("replace")}
+              tab={active}
+              replace={find === "replace"}
+              close={endFind}
+            />{/if}
+          <div class="workspace">
+            {#if active.isPdf}
+              {#key active.revision}
+                {#if !active.moving}
+                  {#await import("../reader/PdfReader.svelte")}
+                    <p class="pdf-loading">正在打开 PDF…</p>
+                  {:then pdf}
+                    <pdf.default tab={active} previous={lastSearch} />
+                  {:catch error}
+                    <p class="pdf-loading">PDF 阅读器加载失败 · {String(error)}</p>
+                  {/await}
+                {/if}
+              {/key}
+            {:else}
+              <Document
+                bind:this={docRef}
+                options={{
+                  theme: paperReading ? themeById("white") : shown,
+                  style: prefs.chartStyle,
+                }}
+                tab={active}
+                {report}
+                allowRemoteImages={prefs.remoteImages}
+                showLineNumbers={prefs.showLineNumbers}
+                outlineActive={sidebarOpen && (sidebarTab === "outline" || sidebarTab === "charts")}
+                onOutlineChange={(snap) => (outlineSnap = snap)}
+                format={() => run("format")}
+              />
+            {/if}
+          </div>
+        {/key}
+      {:else}
+        <div class="home" class:hasRecent={historyData.enabled && historyData.items.length > 0}>
+          <img src={mark} width="88" height="88" alt="" />
+          <h1>MarkPulse</h1>
+          <p>拖入 Markdown、PDF 或其他文本文件</p>
+          <div class="actions">
+            <button onclick={() => run("openFile")}
+              ><FolderOpen size={18} />打开文件<kbd>{mod}O</kbd></button
+            >
+            <button onclick={() => run("openFolder")}><FolderTree size={17} />打开文件夹</button>
+            <button onclick={() => run("draft")}
+              ><PenLine size={17} />新建文档<kbd>{mod}N</kbd></button
+            >
+          </div>
+          <RecentFiles data={historyData} show={() => run("recent")} />
         </div>
       {/if}
-      {#if find}<FindBar
-          bind:this={bar}
-          previous={lastSearch}
-          showReplace={() => run("replace")}
-          tab={active}
-          replace={find === "replace"}
-          close={endFind}
-        />{/if}
-      <div class="workspace">
-        {#if active.isPdf}
-          {#key active.revision}
-            {#if !active.moving}
-              {#await import("../reader/PdfReader.svelte")}
-                <p class="pdf-loading">正在打开 PDF…</p>
-              {:then pdf}
-                <pdf.default tab={active} />
-              {:catch error}
-                <p class="pdf-loading">PDF 阅读器加载失败 · {String(error)}</p>
-              {/await}
-            {/if}
-          {/key}
-        {:else}
-          <Document
-            options={{ theme: paperReading ? themeById("white") : shown, style: prefs.chartStyle }}
-            tab={active}
-            {report}
-            format={() => run("format")}
-          />
-        {/if}
-      </div>
-    {/key}
-  {:else}
-    <div class="home" class:hasRecent={historyData.enabled && historyData.items.length > 0}>
-      <img src={mark} width="88" height="88" alt="" />
-      <h1>MarkPulse</h1>
-      <p>拖入 Markdown、PDF 或其他文本文件</p>
-      <div class="actions">
-        <button onclick={() => run("openFile")}
-          ><FolderOpen size={18} />打开文件<kbd>{mod}O</kbd></button
-        >
-        <button onclick={() => run("draft")}><PenLine size={17} />新建文档<kbd>{mod}N</kbd></button>
-      </div>
-      <RecentFiles data={historyData} show={() => run("recent")} />
     </div>
-  {/if}
+  </div>
   {#if progress != null && active && !active.isPdf && !active.editing && !active.split}<div
       class="progress-hint"
     >
@@ -1508,9 +1787,18 @@
     </div>{/if}
 </main>
 {#if menu}
-  <div class="menu" style:left={menu.x + "px"} style:top={menu.y + "px"}>
+  <div
+    class="menu"
+    role="menu"
+    tabindex="-1"
+    bind:this={menuEl}
+    onkeydown={menuKeydown}
+    style:left={menu.x + "px"}
+    style:top={menu.y + "px"}
+  >
     {#each items as item (item.id)}
       <button
+        role="menuitem"
         class:group={[
           "rename",
           "save",
@@ -1572,6 +1860,28 @@
       close={dismiss}
     />
   {/key}
+{/if}
+{#if diffTab && diffTab.conflict?.text != null}
+  {@const target = diffTab}
+  {@const diskText = diffTab.conflict.text}
+  <ConflictDiff
+    name={target.name}
+    localText={target.text}
+    {diskText}
+    keep={() => {
+      if (target.conflict) target.conflict = { ...target.conflict, quiet: true };
+      diffTab = undefined;
+    }}
+    reload={() => {
+      diffTab = undefined;
+      applyExternal(target).catch(report);
+    }}
+    saveAs={() => {
+      diffTab = undefined;
+      run("saveAs", target);
+    }}
+    close={() => (diffTab = undefined)}
+  />
 {/if}
 {#if renaming}
   {@const target = renaming}

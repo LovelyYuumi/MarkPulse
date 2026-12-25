@@ -10,6 +10,7 @@ export interface Snapshot {
   text: string;
   saved: string;
   editing: boolean;
+  live?: boolean;
   split: boolean;
   readTop: number;
   sourceTop: number;
@@ -34,6 +35,7 @@ export class Tab {
   text = $state("");
   saved = $state("");
   editing = $state(false);
+  live = $state(true);
   split = $state(false);
   canSplit = $derived(["markdown", "csv"].includes(this.format.kind));
   view = $state.raw<EditorView>();
@@ -53,7 +55,13 @@ export class Tab {
   justSaved = $state(false);
   query = $state("");
   sensitive = $state(false);
+  wholeWord = $state(false);
+  regex = $state(false);
   matchIndex = 0;
+  splitRatio = $state(50);
+  beforeSplitEditing?: boolean;
+  allowRemoteImages = $state(false);
+  allowOutsideImages = $state(false);
   markMatches?: (hits: import("../commands/find").Match[], current: number, move: boolean) => void;
   hash = $state("");
   pdfOffset = 0;
@@ -88,6 +96,7 @@ export class Tab {
     this.pinned = !!init.pinned;
     this.query = init.query ?? "";
     this.editing = !this.isPdf && (init.editing ?? !init.path);
+    this.live = init.live ?? true;
     if (this.isPdf) {
       this.pdfOffset = init.pdf?.offset ?? 0;
       this.rotation = init.pdf?.rotation ?? 0;
@@ -109,6 +118,7 @@ export class Tab {
       text: this.text,
       saved: this.saved,
       editing: this.editing,
+      live: this.live,
       split: this.split,
       readTop: this.readTop,
       sourceTop: this.sourceTop,

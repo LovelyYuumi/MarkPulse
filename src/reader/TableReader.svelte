@@ -4,20 +4,57 @@
   import type { Tab } from "../documents/tab.svelte";
   let { tab, text }: { tab: Tab; text: string } = $props();
   let table = $derived(rows(text, tab.path?.toLowerCase().endsWith(".tsv") ? "\t" : ","));
+  let bodyRows = $derived(table.slice(1));
   let width = $derived(table.reduce((n, row) => Math.max(n, row.cells.length), 0));
   let article: HTMLElement;
+
+  const ROW_HEIGHT = 41;
+  const OVERSCAN = 40;
+  const VIRTUAL_THRESHOLD = 400;
+
+  let scrollTop = $state(0);
+  let viewportHeight = $state(700);
+  let frame = 0;
+
+  const virtualized = $derived(bodyRows.length > VIRTUAL_THRESHOLD);
+  const startIndex = $derived(
+    virtualized ? Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN) : 0,
+  );
+  const endIndex = $derived(
+    virtualized
+      ? Math.min(bodyRows.length, Math.ceil((scrollTop + viewportHeight) / ROW_HEIGHT) + OVERSCAN)
+      : bodyRows.length,
+  );
+  const visibleRows = $derived(virtualized ? bodyRows.slice(startIndex, endIndex) : bodyRows);
+  const topSpace = $derived(virtualized ? startIndex * ROW_HEIGHT : 0);
+  const bottomSpace = $derived(virtualized ? (bodyRows.length - endIndex) * ROW_HEIGHT : 0);
+
+  function handleScroll() {
+    tab.readTop = article.scrollTop;
+    if (!virtualized || frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      scrollTop = article.scrollTop;
+    });
+  }
+
   onMount(() => {
     article.scrollTop = tab.readTop;
+    scrollTop = article.scrollTop;
+    viewportHeight = article.clientHeight || 700;
+    const resize = new ResizeObserver(() => {
+      if (article.clientHeight) viewportHeight = article.clientHeight;
+    });
+    resize.observe(article);
     if (!tab.split) article.focus({ preventScroll: true });
+    return () => {
+      resize.disconnect();
+      cancelAnimationFrame(frame);
+    };
   });
 </script>
 
-<article
-  class="reader grid-reader"
-  tabindex="-1"
-  bind:this={article}
-  onscroll={() => (tab.readTop = article.scrollTop)}
->
+<article class="reader grid-reader" tabindex="-1" bind:this={article} onscroll={handleScroll}>
   {#if table.length}
     <table>
       <thead
@@ -27,18 +64,32 @@
         </tr></thead
       >
       <tbody>
-        {#each table.slice(1) as row, i (row.start)}
+        {#if topSpace > 0}
+          <tr class="spacer" aria-hidden="true"
+            ><td colspan={width + 1} style:height={topSpace + "px"}></td></tr
+          >
+        {/if}
+        {#each visibleRows as row, offset (row.start)}
           <tr data-source-line={row.start} data-source-end={row.end}
-            ><th>{i + 1}</th>
+            ><th>{startIndex + offset + 1}</th>
             {#each row.cells as cell, j (j)}<td>{cell}</td>{/each}
           </tr>
         {/each}
+        {#if bottomSpace > 0}
+          <tr class="spacer" aria-hidden="true"
+            ><td colspan={width + 1} style:height={bottomSpace + "px"}></td></tr
+          >
+        {/if}
       </tbody>
     </table>
   {:else}<p class="empty">表格为空</p>{/if}
 </article>
 
 <style>
+  .spacer td {
+    padding: 0;
+    border: 0;
+  }
   .grid-reader {
     padding: 0 14px 30vh;
     scrollbar-gutter: auto;

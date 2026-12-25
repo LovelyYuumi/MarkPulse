@@ -64,6 +64,23 @@ fn exclusive_move(from: &Path, to: &Path) -> std::io::Result<()> {
     unsafe { MoveFileW(PCWSTR(source.as_ptr()), PCWSTR(target.as_ptr())) }
         .map_err(std::io::Error::other)
 }
+pub fn rename_entry(from: &Path, to: &Path) -> Result<()> {
+    if from == to {
+        return Ok(());
+    }
+    let resolved = dunce::canonicalize(from).map_err(|e| e.to_string())?;
+    if resolved != from {
+        return Err("原路径已变化，请刷新后重试。".into());
+    }
+    exclusive_move(from, to).map_err(|e| {
+        if to.exists() {
+            "已有同名文件或文件夹，未覆盖。".to_string()
+        } else {
+            e.to_string()
+        }
+    })
+}
+
 pub fn rename_disk(from: &Path, to: &Path) -> Result<()> {
     if from == to {
         return Ok(());

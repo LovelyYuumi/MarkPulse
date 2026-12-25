@@ -97,7 +97,7 @@ fn test(app: &tauri::AppHandle) -> Result<(), String> {
 }
 fn main() {
     let mut context = tauri::generate_context!();
-    context.package_info_mut().version = semver::Version::new(0, 1, 5);
+    context.package_info_mut().version = semver::Version::new(0, 1, 6);
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
         .build(context)

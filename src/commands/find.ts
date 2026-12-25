@@ -2,16 +2,44 @@ export interface Match {
   from: number;
   to: number;
 }
-export function matches(text: string, query: string, sensitive = false) {
-  if (!query) return [];
-  const pattern = new RegExp(
-    query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
-    sensitive ? "gu" : "giu",
-  );
-  return Array.from(text.matchAll(pattern), (m) => ({
-    from: m.index!,
-    to: m.index! + m[0].length,
-  }));
+export interface FindOptions {
+  wholeWord?: boolean;
+  regex?: boolean;
+}
+const MAX_MATCHES = 50000;
+
+export function findMatches(
+  text: string,
+  query: string,
+  sensitive = false,
+  options: FindOptions = {},
+): { hits: Match[]; error?: string } {
+  if (!query) return { hits: [] };
+  const raw = options.regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const source = options.wholeWord ? `(?<![\\p{L}\\p{N}_])(?:${raw})(?![\\p{L}\\p{N}_])` : raw;
+  let pattern: RegExp;
+  try {
+    pattern = new RegExp(source, sensitive ? "gu" : "giu");
+  } catch {
+    return { hits: [], error: "正则语法错误" };
+  }
+  const hits: Match[] = [];
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match[0].length > 0) {
+      hits.push({ from: match.index, to: match.index + match[0].length });
+      if (hits.length >= MAX_MATCHES) break;
+    } else {
+      // Advance manually on zero-width matches so patterns like "^" or "(?=a)" cannot loop forever.
+      pattern.lastIndex += text.codePointAt(pattern.lastIndex)! > 0xffff ? 2 : 1;
+      if (pattern.lastIndex > text.length) break;
+    }
+  }
+  return { hits };
+}
+
+export function matches(text: string, query: string, sensitive = false, options: FindOptions = {}) {
+  return findMatches(text, query, sensitive, options).hits;
 }
 
 export function lowerBound(length: number, before: (index: number) => boolean) {

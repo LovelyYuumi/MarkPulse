@@ -441,6 +441,41 @@
             >
           </div>
         </div>
+        <div class="line">
+          阅读字体
+          <div class="options">
+            {#each [["sans", "无衬线"], ["serif", "衬线"], ["mono", "等宽"]] as [family, label] (family)}<button
+                aria-pressed={prefs.fontFamily === family}
+                class:on={prefs.fontFamily === family}
+                onclick={() => patch({ fontFamily: family as Preferences["fontFamily"] })}
+                >{label}</button
+              >{/each}
+          </div>
+        </div>
+        <label class="line"
+          >自定义字体
+          <input
+            class="font-input"
+            type="text"
+            placeholder="例如 LXGW WenKai"
+            value={prefs.customFont}
+            onchange={(e) => patch({ customFont: e.currentTarget.value.trim() })}
+          /></label
+        >
+        <label class="line"
+          >只读代码与日志显示行号<input
+            type="checkbox"
+            checked={prefs.showLineNumbers}
+            onchange={(e) => patch({ showLineNumbers: e.currentTarget.checked })}
+          /></label
+        >
+        <label class="line"
+          >默认允许加载远程 HTTPS 图片<input
+            type="checkbox"
+            checked={prefs.remoteImages}
+            onchange={(e) => patch({ remoteImages: e.currentTarget.checked })}
+          /></label
+        >
         <label class="line"
           >阅读时用 J / K 滚动<input
             type="checkbox"
@@ -711,6 +746,21 @@
   }
   input {
     accent-color: var(--accent);
+  }
+  .font-input {
+    width: 170px;
+    padding: 5px 9px;
+    border: 1px solid var(--edge);
+    border-radius: 7px;
+    background: var(--soft);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    outline: none;
+  }
+  .font-input:focus-visible {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 2px var(--tint);
   }
   .palette .panel-body,
   .tabs .panel-body {

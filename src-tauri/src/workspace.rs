@@ -18,6 +18,7 @@ pub fn id() -> u64 {
 #[derive(Default)]
 pub struct Workspace {
     pub books: Mutex<Books>,
+    pub folders: Mutex<HashMap<String, PathBuf>>,
     pub images: Mutex<HashMap<(String, u64), PathBuf>>,
     pub closed: Mutex<HashMap<String, Vec<crate::library::Visit>>>,
     pub inbox: Mutex<HashMap<String, Vec<Value>>>,
@@ -59,6 +60,12 @@ impl Document {
 
 pub fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
     state.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub struct Baseline {
+    pub path: Option<PathBuf>,
+    pub version: String,
+    pub stamp: Option<(u64, std::time::SystemTime)>,
 }
 
 impl Books {
@@ -128,12 +135,13 @@ impl Books {
             .filter_map(|(id, d)| Some((d.owner.clone(), *id, d.path()?.clone())))
             .collect()
     }
-    pub fn baseline(&self, label: &str, key: u64) -> Result<(Option<PathBuf>, String)> {
+    pub fn baseline_with_stamp(&self, label: &str, key: u64) -> Result<Baseline> {
         let file = self.owned(label, key)?.text()?;
-        Ok((
-            file.map(|f| f.path.clone()),
-            file.map(|f| f.version()).unwrap_or_default(),
-        ))
+        Ok(Baseline {
+            path: file.map(|f| f.path.clone()),
+            version: file.map(|f| f.version()).unwrap_or_default(),
+            stamp: file.and_then(|f| f.stamp()),
+        })
     }
     fn checked_version(&self, label: &str, key: u64, version: &str) -> Result<FileInfo> {
         let path = self.editable_path(label, key)?.ok_or("未保存文档")?;
@@ -197,6 +205,7 @@ impl Books {
         }
         crate::operations::rename_disk(&from, &to)?;
         file.path = to.clone();
+        file.refresh_stamp();
         Ok((from, to))
     }
     pub fn close(&mut self, label: &str, key: u64) -> Result<()> {

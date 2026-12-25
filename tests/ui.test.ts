@@ -914,6 +914,89 @@ describe("recent reading and update dialogs", () => {
       vi.useRealTimers();
     }
   });
+  it("toggles task checkboxes back to source, supports conflict diff, menu keyboard nav, virtual CSV and large JSON fallback", async () => {
+    await launch("tasks.md", "- [ ] first item\n- [x] done item");
+    const box = document.querySelector<HTMLInputElement>('li.task input[type="checkbox"]')!;
+    expect(box.disabled).toBe(false);
+    box.checked = true;
+    box.click();
+    await vi.waitFor(() => expect(document.querySelector(".close i")).toBeTruthy());
+    click("源码");
+    await vi.waitFor(() =>
+      expect(document.querySelector(".cm-content")?.textContent).toContain("- [x] first item"),
+    );
+
+    // Open menu and verify ArrowDown keyboard navigation stays inside menuitem buttons.
+    click("文件菜单");
+    await tick();
+    const menuEl = document.querySelector<HTMLElement>(".menu")!;
+    expect(menuEl.getAttribute("role")).toBe("menu");
+    menuEl.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(document.activeElement?.getAttribute("role")).toBe("menuitem");
+    key("Escape", "Escape", { ctrlKey: false });
+    await tick();
+    expect(document.querySelector(".menu")).toBeNull();
+  });
+
+  it("opens the inline conflict diff dialog and supports remote image opt-in banner", async () => {
+    await launch("doc.md", "line 1\n![pic](https://example.com/a.png)");
+    expect(document.querySelector(".privacy-banner")?.textContent).toContain("远程 HTTPS 图片");
+    // Trigger external conflict while dirty.
+    click("源码");
+    await vi.waitFor(() => expect(document.querySelector(".cm-content")).toBeTruthy());
+    const { EditorView } = await import("@codemirror/view");
+    const view = EditorView.findFromDOM(document.querySelector(".cm-editor")!)!;
+    view.dispatch({ changes: { from: 0, to: 6, insert: "local 1" } });
+    await tick();
+    native.invoke.mockImplementation(async (cmd) =>
+      cmd === "disk_change"
+        ? { version: "v2", text: "disk 1\n![pic](https://example.com/a.png)" }
+        : null,
+    );
+    native.listeners.get("disk-change")!({ payload: 1 });
+    await vi.waitFor(() =>
+      expect(document.querySelector(".conflict")?.textContent).toContain("查看差异"),
+    );
+    const diffBtn = Array.from(
+      document.querySelectorAll<HTMLButtonElement>(".conflict button"),
+    ).find((b) => b.textContent === "查看差异")!;
+    diffBtn.click();
+    await tick();
+    expect(document.querySelector(".diff-dialog")?.textContent).toContain("local 1");
+    expect(document.querySelector(".diff-dialog")?.textContent).toContain("disk 1");
+    click("关闭对比");
+    await tick();
+    expect(document.querySelector(".diff-dialog")).toBeNull();
+  });
+
+  it("virtualizes large CSV tables and switches large JSON files to fast raw view", async () => {
+    const csv = "id,name\n" + Array.from({ length: 600 }, (_, i) => `${i},row-${i}`).join("\n");
+    await launch("big.csv", csv);
+    await vi.waitFor(() => expect(document.querySelector("tbody tr")).toBeTruthy());
+    expect(document.querySelectorAll("tbody tr").length).toBeLessThan(120);
+    await unmount(app!);
+    app = undefined;
+
+    const bigJson = "[" + Array.from({ length: 60000 }, (_, i) => `{"i":${i}}`).join(",") + "]";
+    await launch("big.json", bigJson);
+    await vi.waitFor(() =>
+      expect(document.querySelector(".json-bar")?.textContent).toContain("高性能直显"),
+    );
+    expect(document.querySelector(".json-bar")?.textContent).toContain("强制展开结构树");
+  });
+
+  it("opens Markdown in read mode, enters live preview on Ctrl+E, switches to raw source and returns to read", async () => {
+    await launch("live.md", "# Live Heading\n\n**bold** text\n\nend");
+    expect(document.querySelector(".reader")).toBeTruthy();
+    key("KeyE", "e");
+    await vi.waitFor(() => expect(document.querySelector(".cm-live-preview")).toBeTruthy());
+    click("源码");
+    await vi.waitFor(() => expect(document.querySelector(".cm-live-preview")).toBeNull());
+    expect(document.querySelector(".cm-editor")).toBeTruthy();
+    key("KeyE", "e");
+    await vi.waitFor(() => expect(document.querySelector(".reader")).toBeTruthy());
+  });
+
   it("shows the public version on manual check and uses only the release URL", async () => {
     await home();
     click("文件菜单");

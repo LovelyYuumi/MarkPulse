@@ -11,6 +11,15 @@
   --keyword: #7840a8;
   --accent: #2457b8;
   --code: #994355;
+  --danger: #c62828;
+  --warning: #b26a00;
+  --success: #1b7a4a;
+  --find-bg: #ffe88a;
+  --find-text: #382905;
+  --find-current-bg: #ff9f42;
+  --find-current-text: #301702;
+  --reading-font:
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   --soft: color-mix(in srgb, var(--ink) 4%, var(--paper));
   --edge: color-mix(in srgb, var(--ink) 13%, var(--paper));
   --mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
@@ -372,6 +381,21 @@ main {
   flex: 1;
   min-height: 0;
 }
+.shell-body {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.main-pane {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
 .split .paper {
   width: calc(100% - 44px);
   padding: 30px 0 40vh;
@@ -458,8 +482,15 @@ button[aria-pressed="true"].icon {
   box-shadow: var(--sheet-shadow);
 }
 .markdown-reader .paper {
-  font-family:
-    -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-family: var(
+    --reading-font,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "PingFang SC",
+    "Microsoft YaHei",
+    sans-serif
+  );
 }
 .markdown-reader .paper :is(h1, h2, h3) {
   letter-spacing: -0.018em;
@@ -524,6 +555,13 @@ button[aria-pressed="true"].icon {
   --code: #964556;
   --string: #16634c;
   --keyword: #7039a0;
+  --danger: #c62828;
+  --warning: #b26a00;
+  --success: #1b7a4a;
+  --find-bg: #ffe88a;
+  --find-text: #382905;
+  --find-current-bg: #ff9f42;
+  --find-current-text: #301702;
   color: var(--ink);
 }
 .markdown-reader.white-sheet .paper :is(h1, h2, h3) {
@@ -608,6 +646,16 @@ button[aria-pressed="true"].icon {
   header.immersed {
     transition: transform 0.16s ease;
   }
+  dialog[open],
+  .menu {
+    animation: panelIn 110ms ease-out;
+  }
+  @keyframes panelIn {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.985);
+    }
+  }
 }
 header .tabs {
   min-width: 0;
@@ -642,12 +690,12 @@ header .tabs {
   cursor: grabbing;
 }
 .tab .warning {
-  color: var(--code);
+  color: var(--warning);
   padding: 2px;
   border-radius: 5px;
 }
 .close.saved:not(:hover) {
-  color: var(--string);
+  color: var(--success);
 }
 .close.saved:hover svg {
   display: none;
@@ -797,28 +845,32 @@ main.immersed {
 }
 
 ::highlight(mp-find) {
-  background-color: #ffe88a;
-  color: #382905;
+  background-color: var(--find-bg);
+  color: var(--find-text);
   text-shadow: none;
 }
 ::highlight(mp-current) {
-  background-color: #ff9f42;
-  color: #301702;
+  background-color: var(--find-current-bg);
+  color: var(--find-current-text);
   text-shadow: none;
-  text-decoration: underline #a54a03;
+  text-decoration: underline color-mix(in srgb, var(--find-current-text) 72%, transparent);
 }
 .cm-editor .cm-content .find-hit {
-  background-color: #ffe88a;
+  background-color: var(--find-bg);
   border-radius: 3px;
 }
 .cm-editor .cm-content .find-hit,
 .cm-editor .cm-content .find-hit * {
-  color: #301c02 !important;
+  color: var(--find-text) !important;
   text-shadow: none;
 }
 .cm-editor .cm-content .find-current {
-  background-color: #ff9f42;
-  box-shadow: inset 0 -2px #a54a03;
+  background-color: var(--find-current-bg);
+  box-shadow: inset 0 -2px color-mix(in srgb, var(--find-current-text) 72%, transparent);
+}
+.cm-editor .cm-content .find-current,
+.cm-editor .cm-content .find-current * {
+  color: var(--find-current-text) !important;
 }
 .find-overlay {
   position: fixed;
@@ -829,9 +881,9 @@ main.immersed {
 .find-overlay span {
   position: absolute;
   border-radius: 3px;
-  background: #ffce174f;
+  background: color-mix(in srgb, var(--find-bg) 52%, transparent);
 }
 .find-overlay .find-current {
-  background: #ff922b77;
-  outline: 1px solid #ea7911;
+  background: color-mix(in srgb, var(--find-current-bg) 68%, transparent);
+  outline: 1px solid var(--find-current-bg);
 }

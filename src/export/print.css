@@ -67,6 +67,10 @@ body {
     table-layout: fixed;
     overflow-wrap: anywhere;
   }
+  .paper .table-wrap {
+    overflow: visible;
+    border-radius: 0;
+  }
   .paper :is(th, td) {
     min-width: 0;
     padding: 0.35em;

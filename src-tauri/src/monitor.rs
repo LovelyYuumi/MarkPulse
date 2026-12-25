@@ -82,6 +82,17 @@ pub fn start(app: &AppHandle) {
             for (owner, key) in changes(targets, &mut previous, &paths) {
                 let _ = app.emit_to(&owner, "disk-change", key);
             }
+            if !paths.is_empty() {
+                let folders: Vec<_> = lock(&app.state::<Workspace>().folders)
+                    .iter()
+                    .map(|(owner, root)| (owner.clone(), root.clone()))
+                    .collect();
+                for (owner, root) in folders {
+                    if paths.iter().any(|p| p == &root || p.starts_with(&root)) {
+                        let _ = app.emit_to(&owner, "folder-changed", ());
+                    }
+                }
+            }
         }
     });
 }
@@ -89,11 +100,14 @@ pub fn start(app: &AppHandle) {
 pub fn refresh(app: &AppHandle) {
     let state = app.state::<Monitor>();
     let mut dirs = lock(&state.dirs);
-    let next: HashSet<_> = lock(&app.state::<Workspace>().books)
+    let mut next: HashSet<_> = lock(&app.state::<Workspace>().books)
         .watch_targets()
         .into_iter()
         .filter_map(|(_, _, p)| p.parent().map(|d| d.to_owned()))
         .collect();
+    for root in lock(&app.state::<Workspace>().folders).values() {
+        next.insert(root.clone());
+    }
     if let Some(watcher) = lock(&state.watcher).as_mut() {
         for path in dirs.difference(&next) {
             let _ = watcher.unwatch(path);
@@ -107,18 +121,19 @@ pub fn refresh(app: &AppHandle) {
     };
 }
 
-#[tauri::command]
-pub async fn disk_change(
-    window: WebviewWindow,
-    state: State<'_, Workspace>,
-    key: u64,
+fn inspect_disk_change(
+    path: std::path::PathBuf,
+    version: String,
+    previous_stamp: Stamp,
 ) -> Result<Value> {
-    let (path, version) = lock(&state.books).baseline(window.label(), key)?;
-    let Some(path) = path else {
-        return Ok(Value::Null);
+    let meta = match std::fs::metadata(&path) {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!({"missing": true})),
+        Err(e) => return Err(e.to_string()),
     };
-    if !path.try_exists().map_err(|e| e.to_string())? {
-        return Ok(json!({"missing":true}));
+    let current_stamp = meta.modified().ok().map(|m| (meta.len(), m));
+    if previous_stamp.is_some() && current_stamp == previous_stamp {
+        return Ok(Value::Null);
     }
     let next = FileInfo::read(path.clone())?;
     if next.path != path {
@@ -128,6 +143,23 @@ pub async fn disk_change(
         return Ok(Value::Null);
     }
     Ok(json!({"version":next.version(),"text":next.text}))
+}
+
+#[tauri::command]
+pub async fn disk_change(
+    window: WebviewWindow,
+    state: State<'_, Workspace>,
+    key: u64,
+) -> Result<Value> {
+    let baseline = lock(&state.books).baseline_with_stamp(window.label(), key)?;
+    let Some(path) = baseline.path else {
+        return Ok(Value::Null);
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        inspect_disk_change(path, baseline.version, baseline.stamp)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -168,5 +200,24 @@ mod tests {
         assert_eq!(changes(targets.clone(), &mut previous, &paths), expected);
         assert!(changes(targets, &mut previous, &[]).is_empty());
         assert_ne!(FileInfo::read(path).unwrap().version(), original.version());
+    }
+
+    #[test]
+    fn disk_change_uses_metadata_fast_path_and_detects_updates_or_removal() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dunce::canonicalize(dir.path()).unwrap().join("fast.md");
+        std::fs::write(&path, "initial").unwrap();
+        let base = FileInfo::read(path.clone()).unwrap();
+        assert!(base.stamp().is_some());
+        assert_eq!(
+            inspect_disk_change(path.clone(), base.version(), base.stamp()).unwrap(),
+            Value::Null
+        );
+        std::fs::write(&path, "updated content").unwrap();
+        let changed = inspect_disk_change(path.clone(), base.version(), base.stamp()).unwrap();
+        assert_eq!(changed["text"], "updated content");
+        std::fs::remove_file(&path).unwrap();
+        let missing = inspect_disk_change(path, base.version(), base.stamp()).unwrap();
+        assert_eq!(missing["missing"], true);
     }
 }

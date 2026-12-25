@@ -58,7 +58,14 @@ export function particles(host: HTMLElement, space: boolean, light: boolean) {
         c.arc((x * width + time * z * 2) % width, py, 0.4 + z * 1.35, 0, Math.PI * 2);
         c.fill();
       } else {
-        const edge = Math.max(12, (width - 760) / 2);
+        const cssWidth = parseFloat(
+          getComputedStyle(document.documentElement).getPropertyValue("--width"),
+        );
+        const contentWidth = Number.isFinite(cssWidth) ? cssWidth : 760;
+        const isSplit = !!document.querySelector(".document.split");
+        const edge = isSplit
+          ? Math.max(12, Math.min(72, width * 0.06))
+          : Math.max(12, (width - contentWidth - 80) / 2);
         const left = x * edge * 0.9 + Math.sin(phase) * 9;
         c.save();
         c.translate(i % 2 ? left : width - left, py);

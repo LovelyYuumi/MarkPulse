@@ -398,14 +398,45 @@ fn supported(p: &Path) -> bool {
             .unwrap_or("")
             .to_ascii_lowercase()
             .as_str(),
-        "md" | "markdown" | "mdown" | "mkd" | "pdf"
+        "md" | "markdown"
+            | "mdown"
+            | "mkd"
+            | "pdf"
+            | "txt"
+            | "log"
+            | "json"
+            | "jsonc"
+            | "yaml"
+            | "yml"
+            | "toml"
+            | "csv"
+            | "tsv"
+            | "xml"
+            | "ini"
+            | "cfg"
+            | "conf"
+            | "js"
+            | "jsx"
+            | "mjs"
+            | "cjs"
+            | "ts"
+            | "tsx"
+            | "py"
+            | "rs"
+            | "go"
+            | "sql"
+            | "css"
+            | "html"
+            | "htm"
+            | "diff"
+            | "patch"
     )
 }
 fn resolve(document: &Path, relative: &str) -> Result<(PathBuf, bool)> {
     let parent = document.parent().ok_or("文档路径无效")?;
     let rel = Path::new(relative);
     if relative.contains([':', '\\', '\0']) || rel.is_absolute() || !supported(rel) {
-        return Err("仅可打开相对路径的 Markdown 和 PDF 链接。".into());
+        return Err("仅可打开相对路径的文档或受支持的纯文本链接。".into());
     }
     let real = dunce::canonicalize(parent.join(rel))
         .map_err(|_| format!("找不到链接文件 · {relative}"))?;
@@ -427,7 +458,11 @@ pub async fn open_link(
         .editable_path(window.label(), key)?
         .ok_or("请先保存文档。")?;
     let (target, outside) = resolve(&path, &relative)?;
+    let in_workspace = lock(&state.folders)
+        .get(window.label())
+        .is_some_and(|root| target.starts_with(root));
     if outside
+        && !in_workspace
         && !window
             .dialog()
             .message(format!(
@@ -516,7 +551,13 @@ mod tests {
         let doc = base.join("sub/a.md");
         fs::write(&doc, "").unwrap();
         fs::write(base.join("路线 1.pdf"), "").unwrap();
+        fs::write(base.join("sub/config.json"), "{}").unwrap();
+        fs::write(base.join("sub/data.csv"), "a,b").unwrap();
+        fs::write(base.join("sub/lib.rs"), "fn main() {}").unwrap();
         assert!(!resolve(&doc, "a.md").unwrap().1);
+        assert!(!resolve(&doc, "config.json").unwrap().1);
+        assert!(!resolve(&doc, "data.csv").unwrap().1);
+        assert!(!resolve(&doc, "lib.rs").unwrap().1);
         assert!(resolve(&doc, "../路线 1.pdf").unwrap().1);
         for bad in [
             "file:///a.md",

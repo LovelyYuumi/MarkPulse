@@ -6,7 +6,7 @@
 
 为 macOS 与 Windows 设计的 Markdown 阅读与源码编辑器。双击文件先读正文，按 **⌘E** 或 **Ctrl+E** 进入源码。文档留在原来的目录中，无需建库或导入。
 
-[**v0.1.6 下载**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.1.6) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
+[**v0.2.0 下载**](https://github.com/LovelyYuumi/MarkPulse/releases/tag/v0.2.0) · MIT · Tauri 2 · Svelte 5 · CodeMirror 6
 
 ![MarkPulse 极光流体主题中的中英文笔记](docs/images/aurora.png)
 
@@ -111,7 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/
 需要指定版本时，把变量传给管道右侧的 Bash。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | VERSION=v0.1.6 bash
+curl -fsSL https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.sh | VERSION=v0.2.0 bash
 ```
 
 **Windows x64** · 打开 PowerShell，运行以下命令并按安装向导操作。安装完成后从开始菜单打开 MarkPulse。
@@ -123,7 +123,7 @@ irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install
 可选的版本与静默模式可以独立使用。下面的示例安装指定版本，向 NSIS 传入 [静默参数 /S](https://nsis.sourceforge.io/Docs/Chapter3.html)。去掉第一行使用最新版，去掉第二行显示安装向导。
 
 ```powershell
-$env:VERSION = 'v0.1.6'
+$env:VERSION = 'v0.2.0'
 $env:SILENT = '1'
 irm https://raw.githubusercontent.com/LovelyYuumi/MarkPulse/main/scripts/install.ps1 | iex
 Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
@@ -137,12 +137,12 @@ Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
 
 | 设备 | 安装包名称示例 |
 | --- | --- |
-| Mac · Apple 菜单 → 关于本机 → 芯片为 Apple M 系列 | `MarkPulse-v0.1.6-macos-aarch64.dmg` |
-| Mac · 处理器为 Intel | `MarkPulse-v0.1.6-macos-x64.dmg` |
-| Windows x64 · 安装向导 | `MarkPulse-v0.1.6-windows-x64-setup.exe` |
-| Windows x64 · MSI 安装包 | `MarkPulse-v0.1.6-windows-x64.msi` |
+| Mac · Apple 菜单 → 关于本机 → 芯片为 Apple M 系列 | `MarkPulse-v0.2.0-macos-aarch64.dmg` |
+| Mac · 处理器为 Intel | `MarkPulse-v0.2.0-macos-x64.dmg` |
+| Windows x64 · 安装向导 | `MarkPulse-v0.2.0-windows-x64-setup.exe` |
+| Windows x64 · MSI 安装包 | `MarkPulse-v0.2.0-windows-x64.msi` |
 
-**macOS** · 在终端执行 `shasum -a 256 MarkPulse-v0.1.6-macos-aarch64.dmg`，按实际文件名替换。双击 DMG，将 MarkPulse.app 拖入「应用程序」，推出磁盘映像后再启动。
+**macOS** · 在终端执行 `shasum -a 256 MarkPulse-v0.2.0-macos-aarch64.dmg`，按实际文件名替换。双击 DMG，将 MarkPulse.app 拖入「应用程序」，推出磁盘映像后再启动。
 
 如果只因未签名或未公证而无法打开，优先按 [Apple 的说明](https://support.apple.com/zh-cn/guide/mac-help/mh40616/mac)在「系统设置 → 隐私与安全性」中确认来源。仅在已验证文件、信任该版本并了解清除隔离标记的影响时，才可对这个应用执行以下命令。装在个人目录时把路径改为 `"$HOME/Applications/MarkPulse.app"`。若系统报告恶意软件或文件损坏，请停止安装。
 
@@ -150,7 +150,7 @@ Remove-Item Env:VERSION, Env:SILENT -ErrorAction SilentlyContinue
 xattr -cr /Applications/MarkPulse.app
 ```
 
-**Windows** · 在 PowerShell 执行 `Get-FileHash .\MarkPulse-v0.1.6-windows-x64-setup.exe -Algorithm SHA256`，按实际文件名替换。双击 EXE 或 MSI，二选一即可。若出现 [SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) 提醒，点击「更多信息」核对文件与发布者。只有在确认为信誉不足提示、来源及校验均可信且设备策略允许时才选择「仍要运行」。若报告威胁或组织策略禁止运行，请停止，不要关闭系统防护。
+**Windows** · 在 PowerShell 执行 `Get-FileHash .\MarkPulse-v0.2.0-windows-x64-setup.exe -Algorithm SHA256`，按实际文件名替换。双击 EXE 或 MSI，二选一即可。若出现 [SmartScreen](https://learn.microsoft.com/windows/security/operating-system-security/virus-and-threat-protection/microsoft-defender-smartscreen/) 提醒，点击「更多信息」核对文件与发布者。只有在确认为信誉不足提示、来源及校验均可信且设备策略允许时才选择「仍要运行」。若报告威胁或组织策略禁止运行，请停止，不要关闭系统防护。
 
 ### 默认打开方式
 

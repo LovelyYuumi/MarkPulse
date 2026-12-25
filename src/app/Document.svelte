@@ -1,35 +1,81 @@
 <script lang="ts">
   import { onDestroy, tick, untrack } from "svelte";
-  import { X } from "lucide-svelte";
   import Reader from "../reader/Reader.svelte";
   import TextReader from "../reader/TextReader.svelte";
   import TableReader from "../reader/TableReader.svelte";
   import type { Options } from "../reader/diagrams/drawing";
   import { charts, headings, type compilePreview } from "../reader/render";
   import { synchronize, jump, sourceLine } from "../sync/scroll";
+  import { documentStats, type DocumentStats } from "../documents/stats";
+  import { invoke } from "@tauri-apps/api/core";
+  import { openUrl } from "@tauri-apps/plugin-opener";
+  import type { TocEntry } from "../documents/folder";
   import type { Tab } from "../documents/tab.svelte";
+
+  export interface OutlineSnapshot {
+    toc: TocEntry[];
+    charts: TocEntry[];
+    activeHeading: number;
+    stats: DocumentStats;
+  }
 
   let {
     tab,
     report,
     format,
     options,
-  }: { options: Options; tab: Tab; report: (error: unknown) => void; format: () => void } =
-    $props();
+    allowRemoteImages = false,
+    showLineNumbers = true,
+    outlineActive = false,
+    onOutlineChange,
+  }: {
+    options: Options;
+    tab: Tab;
+    report: (error: unknown) => void;
+    format: () => void;
+    allowRemoteImages?: boolean;
+    showLineNumbers?: boolean;
+    outlineActive?: boolean;
+    onOutlineChange?: (snapshot: OutlineSnapshot) => void;
+  } = $props();
   let container: HTMLElement;
   let content = $state("");
   let issue = $state("");
-  let ratio = $state(50);
   const preview = $derived(tab.split ? content : tab.text);
+  const wantOutline = $derived(tab.outline || outlineActive);
+  const stats = $derived(
+    wantOutline && tab.format.kind === "markdown"
+      ? documentStats(preview)
+      : { words: 0, chars: 0, lines: 0, minutes: 0 },
+  );
   type Preview = ReturnType<typeof compilePreview>;
   let prepared = $state.raw<Preview>();
-  const toc = $derived(
-    !tab.outline
-      ? []
-      : tab.chartIndex
-        ? (prepared?.charts ?? charts(content))
-        : (prepared?.toc ?? headings(content)),
+  const tocList = $derived(
+    wantOutline && tab.format.kind === "markdown" ? (prepared?.toc ?? headings(content)) : [],
   );
+  const chartList = $derived(
+    wantOutline && tab.format.kind === "markdown" ? (prepared?.charts ?? charts(content)) : [],
+  );
+  const activeList = $derived(tab.chartIndex ? chartList : tocList);
+  let activeHeading = $state(0);
+  let manualPauseUntil = 0;
+
+  export function jumpToLine(line: number) {
+    jump(tab.view, container?.querySelector(".reader") ?? null, line);
+  }
+  export function pauseOutlineFollow() {
+    manualPauseUntil = performance.now() + 2000;
+  }
+
+  $effect(() => {
+    onOutlineChange?.({
+      toc: tocList,
+      charts: chartList,
+      activeHeading,
+      stats,
+    });
+  });
+
   function editChart(line: number) {
     if (tab.view) {
       const doc = tab.view.state.doc;
@@ -52,7 +98,7 @@
   onDestroy(stopWorker);
   // Enter split view using the current buffer even after a long source-only session.
   $effect.pre(() => {
-    if (tab.split || tab.outline) {
+    if (tab.split || wantOutline) {
       content = untrack(() => tab.text);
       prepared = undefined;
     } else stopWorker();
@@ -60,7 +106,8 @@
   $effect(() => {
     const text = tab.text,
       kind = tab.format.kind;
-    const { editing, split, outline } = tab;
+    const { editing, split } = tab;
+    const outline = wantOutline;
     const version = ++latest;
     const comments = tab.format.language === "jsonc";
     if (kind !== "json") issue = "";
@@ -89,7 +136,13 @@
             stopWorker();
             commit();
           };
-          worker.postMessage({ version, text, outline, split });
+          worker.postMessage({
+            version,
+            text,
+            outline,
+            split,
+            allowRemote: allowRemoteImages || tab.allowRemoteImages,
+          });
           return;
         } catch {
           stopWorker();
@@ -111,19 +164,16 @@
     }
     if (view && reader && split) return synchronize(view, reader);
   });
-  let activeHeading = $state(0);
-  let outlineNode = $state<HTMLElement>();
   $effect(() => {
-    if (!tab.outline || !toc.length) return;
+    if (!wantOutline || !activeList.length) return;
     const view = tab.view;
-    const rows = toc;
+    const rows = activeList;
     const chartIndex = tab.chartIndex;
     const reader = container.querySelector<HTMLElement>(".reader");
     const scroll = reader ?? view?.scrollDOM;
     if (!scroll) return;
     let frame = 0;
-    let manual = 0;
-    let headings: HTMLElement[] = [];
+    let headingNodes: HTMLElement[] = [];
     let dirty = true;
     function refresh() {
       frame = 0;
@@ -131,7 +181,7 @@
       let next = 0;
       if (reader) {
         if (dirty) {
-          headings = Array.from(
+          headingNodes = Array.from(
             reader.querySelectorAll<HTMLElement>(
               chartIndex ? "[data-chart-line]" : ":is(h1,h2,h3,h4,h5,h6)[data-source-line]",
             ),
@@ -140,13 +190,13 @@
         }
         const top = reader.getBoundingClientRect().top + 105;
         let lo = 0,
-          hi = headings.length;
+          hi = headingNodes.length;
         while (lo < hi) {
           const mid = (lo + hi) >>> 1;
-          if (headings[mid].getBoundingClientRect().top <= top) lo = mid + 1;
+          if (headingNodes[mid].getBoundingClientRect().top <= top) lo = mid + 1;
           else hi = mid;
         }
-        next = Number(headings[Math.max(0, lo - 1)]?.dataset.sourceLine);
+        next = Number(headingNodes[Math.max(0, lo - 1)]?.dataset.sourceLine);
       } else if (view) {
         const line = sourceLine(view);
         for (const row of rows) {
@@ -161,39 +211,64 @@
         next = rows[rows.length - 1].line;
       if (!next || next === activeHeading) return;
       activeHeading = next;
-      if (performance.now() > manual)
+      if (performance.now() > manualPauseUntil)
         tick().then(() =>
-          outlineNode?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest" }),
+          document.querySelector(".sidebar [aria-current]")?.scrollIntoView({ block: "nearest" }),
         );
     }
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(refresh);
     };
-    const pause = () => (manual = performance.now() + 2000);
     const observer = new MutationObserver(() => {
       dirty = true;
       schedule();
     });
     if (reader) observer.observe(reader, { childList: true, subtree: true });
-    const aside = outlineNode;
-    aside?.addEventListener("wheel", pause);
-    aside?.addEventListener("pointerdown", pause);
     scroll.addEventListener("scroll", schedule);
     schedule();
     return () => {
       observer.disconnect();
       scroll.removeEventListener("scroll", schedule);
-      aside?.removeEventListener("wheel", pause);
-      aside?.removeEventListener("pointerdown", pause);
       cancelAnimationFrame(frame);
     };
   });
+  function openLiveLink(href: string) {
+    if (/^https?:\/\/|^mailto:/i.test(href)) {
+      openUrl(href).catch(report);
+      return;
+    }
+    try {
+      const [path, ...parts] = href.split("#");
+      const anchor = decodeURIComponent(parts.join("#"));
+      if (path) {
+        invoke("open_link", { key: tab.id, relative: decodeURIComponent(path), anchor }).catch(
+          report,
+        );
+      }
+    } catch {
+      report("无法识别链接地址。");
+    }
+  }
   function editor(node: HTMLElement) {
     let instance: ReturnType<typeof import("../editor/editor").mountEditor> | undefined;
     let destroyed = false;
     $effect(() => {
       const lang = tab.format.language;
       instance?.setLanguage(lang).catch(report);
+    });
+    $effect(() => {
+      const liveEnabled = tab.format.kind === "markdown" && tab.editing && tab.live && !tab.split;
+      const ctx = liveEnabled
+        ? {
+            tabId: tab.id,
+            allowOutside: tab.allowOutsideImages,
+            allowRemote: allowRemoteImages || tab.allowRemoteImages,
+            theme: options.theme,
+            chartStyle: options.style,
+            onOpenLink: openLiveLink,
+          }
+        : undefined;
+      instance?.setLivePreview(liveEnabled, ctx).catch(report);
     });
     import("../editor/editor")
       .then(({ mountEditor }) => {
@@ -211,7 +286,23 @@
           view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
           if (target.to > target.from) instance.flash(target.from, at);
         }
-        return instance.setLanguage(tab.format.language);
+        const liveEnabled = tab.format.kind === "markdown" && tab.editing && tab.live && !tab.split;
+        return Promise.all([
+          instance.setLanguage(tab.format.language),
+          instance.setLivePreview(
+            liveEnabled,
+            liveEnabled
+              ? {
+                  tabId: tab.id,
+                  allowOutside: tab.allowOutsideImages,
+                  allowRemote: allowRemoteImages || tab.allowRemoteImages,
+                  theme: options.theme,
+                  chartStyle: options.style,
+                  onOpenLink: openLiveLink,
+                }
+              : undefined,
+          ),
+        ]);
       })
       .catch(report);
     return {
@@ -226,38 +317,20 @@
     handle.setPointerCapture(e.pointerId);
     const bounds = container.getBoundingClientRect();
     handle.onpointermove = (event) =>
-      (ratio = Math.max(24, Math.min(76, (100 * (event.clientX - bounds.x)) / bounds.width)));
+      (tab.splitRatio = Math.max(
+        24,
+        Math.min(76, (100 * (event.clientX - bounds.x)) / bounds.width),
+      ));
     handle.onlostpointercapture = () => (handle.onpointermove = null);
   }
 </script>
 
-{#if tab.outline && tab.format.kind === "markdown"}
-  <aside bind:this={outlineNode}>
-    <div>
-      <button
-        class="section"
-        aria-pressed={!tab.chartIndex}
-        onclick={() => (tab.chartIndex = false)}>大纲</button
-      >
-      <button class="section" aria-pressed={tab.chartIndex} onclick={() => (tab.chartIndex = true)}
-        >图表</button
-      >
-      <button class="icon" aria-label="关闭大纲" onclick={() => (tab.outline = false)}
-        ><X size={15} /></button
-      >
-    </div>
-    {#each toc as entry (entry.line)}
-      <button
-        aria-current={entry.line === activeHeading ? "location" : undefined}
-        data-tip={entry.title}
-        style:padding-left={10 + (entry.level - 1) * 11 + "px"}
-        onclick={() => jump(tab.view, container.querySelector(".reader"), entry.line)}
-        >{entry.title}</button
-      >
-    {:else}<p>{tab.chartIndex ? "文档没有 Mermaid 图表" : "文档还没有标题"}</p>{/each}
-  </aside>
-{/if}
-<div class="document" class:split={tab.split} bind:this={container} style:--ratio={ratio + "%"}>
+<div
+  class="document"
+  class:split={tab.split}
+  bind:this={container}
+  style:--ratio={tab.splitRatio + "%"}
+>
   {#key tab.revision}
     {#if tab.editing || tab.split}
       <div class="editing">
@@ -274,10 +347,10 @@
         class="grip"
         aria-label="拖动调整分栏，双击等分"
         onpointerdown={resize}
-        ondblclick={() => (ratio = 50)}
+        ondblclick={() => (tab.splitRatio = 50)}
         onkeydown={(e) => {
-          if (e.key === "ArrowLeft") ratio = Math.max(24, ratio - 4);
-          if (e.key === "ArrowRight") ratio = Math.min(76, ratio + 4);
+          if (e.key === "ArrowLeft") tab.splitRatio = Math.max(24, tab.splitRatio - 4);
+          if (e.key === "ArrowRight") tab.splitRatio = Math.min(76, tab.splitRatio + 4);
         }}
       ></button>
     {/if}
@@ -289,20 +362,21 @@
           edit={editChart}
           text={preview}
           prepared={tab.split ? prepared?.html : undefined}
+          allowRemoteGlobal={allowRemoteImages}
           {report}
         />
       {:else if tab.format.kind === "csv"}
         <TableReader {tab} text={preview} />
       {:else if tab.format.kind === "json"}
         {#await import("../reader/JsonReader.svelte")}
-          <TextReader {tab} />
+          <TextReader {tab} {showLineNumbers} />
         {:then reader}
           <reader.default {tab} {format} />
         {:catch}
-          <TextReader {tab} />
+          <TextReader {tab} {showLineNumbers} />
         {/await}
       {:else}
-        <TextReader {tab} />
+        <TextReader {tab} {showLineNumbers} />
       {/if}
     {/if}
   {/key}
@@ -347,58 +421,11 @@
     background: var(--muted);
     opacity: 0.6;
   }
-  aside {
-    width: clamp(165px, 20vw, 260px);
-    padding: 12px 9px;
-    color: var(--muted);
-    font-size: 13px;
-    background: var(--soft);
-    border-right: 1px solid var(--edge);
-    overflow: auto;
-  }
-  aside div,
   .json-status {
     display: flex;
     justify-content: space-between;
     align-items: center;
     font-weight: 560;
-    color: var(--ink);
-    padding: 0 6px 9px 10px;
-  }
-  .section {
-    font-size: 13px;
-    color: var(--muted);
-    padding: 4px 6px;
-    border-radius: 6px;
-  }
-  .section[aria-pressed="true"] {
-    color: var(--accent);
-    background: var(--tint);
-  }
-  aside > button {
-    display: block;
-    text-align: left;
-    padding: 8px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    width: 100%;
-    border-radius: 6px;
-  }
-  aside > button[aria-current] {
-    background: var(--tint);
-    box-shadow: inset 3px 0 var(--accent);
-    color: var(--accent);
-    font-weight: 600;
-  }
-  aside > button:hover {
-    color: var(--accent);
-    background: var(--tint);
-  }
-  aside p {
-    padding: 8px;
-  }
-  .json-status {
     font-size: 12px;
     padding: 8px 20px;
     color: var(--muted);
@@ -407,14 +434,5 @@
   .json-status button {
     padding: 5px;
     color: var(--accent);
-  }
-  @media (max-width: 720px) {
-    aside {
-      position: absolute;
-      z-index: 4;
-      top: 0;
-      bottom: 0;
-      box-shadow: 5px 0 14px #0001;
-    }
   }
 </style>
