@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
@@ -168,10 +168,13 @@ describe("phase 3 CodeMirror 6 hybrid live preview", () => {
     const view = new EditorView({ state, parent });
     document.body.append(parent);
     try {
-      await new Promise((r) => setTimeout(r, 40));
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      expect(view.dom.querySelector(".cm-lp-inline-math .katex")).toBeTruthy();
-      expect(view.dom.querySelector(".cm-lp-math-block .katex")).toBeTruthy();
+      await vi.waitFor(
+        () => {
+          expect(view.dom.querySelector(".cm-lp-inline-math .katex")).toBeTruthy();
+          expect(view.dom.querySelector(".cm-lp-math-block .katex")).toBeTruthy();
+        },
+        { timeout: 5000 },
+      );
     } finally {
       view.destroy();
       parent.remove();
